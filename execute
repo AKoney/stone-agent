@@ -1,0 +1,5 @@
+#!/bin/sh
+
+# 从脚本所在目录启动，方便从其他目录调用。
+CDPATH= cd -- "$(dirname -- "$0")" || exit 1
+exec python3 -B -m stone_agent.web "$@"

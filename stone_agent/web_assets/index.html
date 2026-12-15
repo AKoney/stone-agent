@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>StoneAgent</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <span class="agent-mark" aria-hidden="true"></span>
+      <h1>StoneAgent</h1>
+      <span class="connection-state" id="connection-state" role="status">读取配置中</span>
+    </div>
+  </header>
+  <main class="layout">
+    <aside class="setup" aria-labelledby="setup-title">
+      <div class="panel-heading">
+        <h2 id="setup-title">工作区配置</h2>
+        <p>设置 Agent 要读取的本机目录。</p>
+      </div>
+      <form id="config-form">
+        <div class="field">
+          <label for="workspace">工作区路径</label>
+          <input id="workspace" name="workspace" placeholder="/Users/你/项目" required spellcheck="false" autocomplete="off" aria-describedby="workspace-hint">
+          <p class="field-hint" id="workspace-hint">可在 Finder 中按 ⌥⌘C 复制所选文件夹的路径。</p>
+        </div>
+        <div class="field">
+          <label for="api-key">DeepSeek API Key</label>
+          <input id="api-key" name="apiKey" type="password" placeholder="输入你的 API Key" required spellcheck="false" autocomplete="off" aria-describedby="key-hint">
+          <p class="field-hint" id="key-hint">密钥仅保留在本地服务的内存中。</p>
+        </div>
+        <div class="field">
+          <label for="model">模型</label>
+          <select id="model" name="model">
+            <option value="deepseek-flash">deepseek-flash</option>
+            <option value="deepseek-v4-pro">deepseek-v4-pro</option>
+          </select>
+        </div>
+        <p class="error" id="config-error" role="alert" hidden></p>
+        <button type="submit" class="primary save" id="save" disabled>应用配置</button>
+        <button type="button" class="secondary" id="disconnect" hidden>断开并清空对话</button>
+      </form>
+    </aside>
+
+    <section class="chat" aria-labelledby="chat-title">
+      <header class="chat-heading">
+        <h2 id="chat-title">对话</h2>
+        <p id="active-workspace" hidden></p>
+      </header>
+      <div class="chat-body" id="chat-body">
+        <div class="empty" id="empty-chat">
+          <span class="agent-mark empty-mark" aria-hidden="true"></span>
+          <h3 id="empty-title">先配置工作区</h3>
+          <p id="empty-detail">填写目录路径和 API Key，即可开始对话。</p>
+        </div>
+        <div class="messages" id="messages" role="log" aria-label="对话消息" hidden></div>
+        <p class="pending" id="pending" role="status" hidden>Agent 正在处理…</p>
+      </div>
+      <form class="composer" id="chat-form">
+        <p class="error" id="chat-error" role="alert" hidden></p>
+        <label class="sr-only" for="message">消息</label>
+        <div class="composer-controls">
+          <textarea id="message" rows="2" placeholder="配置完成后开始对话" required disabled></textarea>
+          <button type="submit" class="primary" id="send" disabled>发送</button>
+        </div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

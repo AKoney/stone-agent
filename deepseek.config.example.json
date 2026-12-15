@@ -1,0 +1,8 @@
+{
+  "api_key": "",
+  "base_url": "https://api.deepseek.com",
+  "model": "deepseek-flash",
+  "thinking": { "type": "enabled" },
+  "reasoning_effort": "high",
+  "stream": false
+}

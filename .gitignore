@@ -1,0 +1,26 @@
+# Local credentials and model settings
+deepseek.config.json
+deepseek.config.*.json
+!deepseek.config.example.json
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Local conversation traces can include workspace contents
+/chat_demo/
+five_turn_dialogue*.json
+turn*_model_messages.json
+*.jsonl
+*.log
+
+# Personal study notes and generated files
+/*.docx
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.DS_Store
+.idea/
+.vscode/
