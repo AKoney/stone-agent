@@ -1,6 +1,6 @@
-"""离线示例。运行 python3 -m stone_agent.examples.run_agent。"""
+"""离线示例。安装项目后运行 python3 examples/run_agent.py。"""
 
-from stone_agent.demo import build_demo
+from scripted_loop import build_demo
 from stone_agent.interaction import transcript
 from stone_agent.runner import run_agent
 

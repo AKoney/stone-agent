@@ -1,0 +1,66 @@
+# 02 · 从 submit 到 turn/end
+
+先读 [runner.py](../src/stone_agent/runner.py)。网页和命令行都使用 `run_agent()`。
+
+```python
+start = len(agent.session.events)
+agent.submit(message)
+agent.run()
+return agent.session.events[start:]
+```
+
+`submit()` 只负责提交消息。`run()` 驱动循环。最后一行把本次新增的事件交给调用方，之前的历史仍保存在同一个会话中。
+
+## 两层循环分别做什么
+
+在 [loop.py](../src/stone_agent/loop.py) 中，`run()` 控制是否开启下一轮，`_turn()` 内部的 `while True` 控制同一轮是否继续执行。一个 Turn 从 `turn/start` 到 `turn/end`，每个 Step 从 `step/start` 到 `step/end`。Step 编号在新一轮从 1 开始。
+
+```mermaid
+flowchart TD
+    A["submit → next_turn"] --> B["开始 Turn"]
+    B --> C["claim 领取输入，执行 pre_step"]
+    C -->|准入| D["step/start → settle_claim"]
+    D --> E["写入输入，从 Session 构建模型请求"]
+    E --> F["记录 assistant 消息"]
+    F --> G{"需要工具吗？"}
+    G -->|是| H["执行工具，结果写入 Session"]
+    H --> I["step/end"]
+    G -->|否| I
+    I --> J{"需要模型处理工具结果，或有补充输入？"}
+    J -->|是| C
+    J -->|否| K["执行 turn_stopping Hook"]
+    K -->|追加输入| C
+    K -->|没有追加| L["turn/end"]
+    L -->|仍有待处理输入| B
+```
+
+图中画出正常执行路径。首次进入时如果没有获准提交的消息，循环可以在调用模型前结束。处理普通工具结果的后续步骤允许领取为空。模型请求如果由 `request_error` Hook 决定重试，重试仍在当前 Step 内进行。
+
+## 在调试器里跟一次
+
+运行 `python examples/scripted_loop.py`，给以下位置加断点。
+
+| 断点 | 看什么 |
+| --- | --- |
+| `AgentLoop.submit` | 两次提交都发生在 `run()` 之前。此时第一轮还没有开始。 |
+| `_pre_step` | 第一轮首步只领取第一条普通输入，第二条仍在 `next_turn`。 |
+| `_step` | 第一批工具执行后返回 `None`，当前轮还要把结果交给模型。 |
+| `turn_stopping.dispatch` | 确认没有新注入的消息后，当前轮才结束。 |
+
+比较脚本末尾的拒绝示例。被拒绝的 Turn 仍有开始和结束事件，但没有 `step/start`。这说明轮次和模型请求并非一一对应。
+
+## 源码阅读路线
+
+| 顺序 | 文件 | 建议带着什么问题读 |
+| --- | --- | --- |
+| 01 | [runner.py](../src/stone_agent/runner.py) | 谁先调用 `submit()`，谁启动 `run()`？ |
+| 02 | [loop.py](../src/stone_agent/loop.py) | 外层怎样开启 Turn，内层怎样决定继续 Step？ |
+| 03 | [inbox.py](../src/stone_agent/inbox.py) | 输入何时被领取、确认，开步前抛异常又如何退回？ |
+| 04 | [messages.py](../src/stone_agent/messages.py) | 哪些事件能成为下一次请求中的消息？ |
+| 05 | [model.py](../src/stone_agent/model.py) · [deepseek.py](../src/stone_agent/deepseek.py) | 如何把模型响应还原成文本和工具调用？ |
+| 06 | [tools.py](../src/stone_agent/tools.py) · [workspace.py](../src/stone_agent/workspace.py) | 工具参数、返回值和错误如何传回模型？ |
+| 07 | [hooks.py](../src/stone_agent/hooks.py) · [五轮实验](../examples/five_turn_dialogue.py) | 如何在不改动主循环的情况下观察或追加输入？ |
+
+---
+
+[返回首页](../README.md) · [上一章](01-getting-started.md) · [下一章](03-inbox.md)

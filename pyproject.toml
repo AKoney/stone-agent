@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stone-agent"
+version = "0.1.0"
+description = "A Python learning project for studying agent loops, tool calls and session history."
+readme = "README.md"
+requires-python = ">=3.10"
+license-files = ["third_party/DeepSeek-Harness-LICENSE"]
+
+[project.scripts]
+stone-agent = "stone_agent.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["stone_agent"]
+namespaces = false
+
+[tool.setuptools.package-data]
+stone_agent = ["web_assets/*.html", "web_assets/*.css", "web_assets/*.js"]

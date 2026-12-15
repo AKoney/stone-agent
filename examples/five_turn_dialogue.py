@@ -19,14 +19,16 @@ from stone_agent.model import LlmRequest, StreamChunk
 from stone_agent.runner import run_agent
 from stone_agent.workspace import workspace_tools
 
-WORKSPACE = Path(__file__).resolve().parents[1]
-DEFAULT_CONFIG = WORKSPACE.parent / "deepseek.config.json"
+ROOT = Path(__file__).resolve().parents[1]
+# 只向工具开放包目录。根目录中可能包含 API Key 和本地对话记录。
+WORKSPACE = ROOT / "src" / "stone_agent"
+DEFAULT_CONFIG = ROOT / "deepseek.config.json"
 
 PROMPTS = (
-    "用 list_files 看 examples 目录，再用 read_file 读 examples/run_agent.py。用两句话告诉我从哪里开始。",
+    "用 list_files 查看当前目录，再用 read_file 读 __main__.py。用两句话告诉我命令行从哪里开始。",
     "对 runner.py 调用 file_info 和 read_file。说清 submit、run 的顺序以及函数的返回值。",
     "先用 search_text 在 loop.py 找到 step/start，再用 read_lines 读取定位到的附近几行。它是在请求模型之前还是之后写入的？",
-    "用 read_lines 查看 inbox.py 第 36 到 42 行。回答执行完工具开始下一步时，会不会提前取走下一条用户消息？",
+    "用 search_text 定位 inbox.py 中的 def claim，再用 read_lines 查看函数。执行完工具开始下一步时，会不会提前取走下一条用户消息？",
     "结合前面的实际结果，用四条短句总结从 submit 到模型收到工具结果的过程，这一轮无需调用工具。",
 )
 

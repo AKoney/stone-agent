@@ -20,6 +20,10 @@ turn*_model_messages.json
 __pycache__/
 *.py[cod]
 .venv/
+*.egg-info/
+build/
+dist/
+.coverage
 .pytest_cache/
 .DS_Store
 .idea/
