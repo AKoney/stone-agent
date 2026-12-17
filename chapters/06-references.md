@@ -22,4 +22,4 @@ DeepSeek Harness 的版权及 MIT 许可声明见 [第三方许可文件](../thi
 
 ---
 
-[返回首页](../README.md) · [上一章](05-five-turns.md) · [参与开发](../CONTRIBUTING.md)
+[返回首页](../README.md) · [上一章](05-five-turns.md) · [开发指南](../DEVELOPMENT.md)
