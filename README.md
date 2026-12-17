@@ -11,76 +11,56 @@
 </p>
 
 <p align="center">
-  <a href="#离线跑一轮">离线示例</a> &nbsp;·&nbsp;
-  <a href="#连接-deepseek">本地对话</a> &nbsp;·&nbsp;
-  <a href="#学习路线">学习路线</a> &nbsp;·&nbsp;
-  <a href="CONTRIBUTING.md">参与开发</a>
+  <a href="#项目愿景">项目愿景</a> &nbsp;·&nbsp;
+  <a href="#运行架构">运行架构</a> &nbsp;·&nbsp;
+  <a href="#发展路线">发展路线</a> &nbsp;·&nbsp;
+  <a href="#开始使用">开始使用</a>
 </p>
 
 ---
 
-StoneAgent 是一个用 Python 逐步构建 **Agent Harness** 的学习与研究项目。Harness 是模型周围的运行系统，负责组织上下文、调度工具、记录执行过程，并在出错时帮助 Agent 继续完成任务。
+## 项目愿景
 
-我们从一个能运行的循环出发，逐步补全这套系统。每一步都可以用代码、实验和执行记录来研究一个具体问题。
+**StoneAgent 是一个用 Python 构建的 Agent Harness。** 我们希望让开发者既能用它完成真实工作，也能读懂一个 Agent 如何做出决定、调用工具，并在任务中断后继续推进。
 
-## 离线跑一轮
+模型决定下一步想做什么，Harness 负责把这个决定变成可控的行动。它决定模型能看到哪些信息、工具可以访问哪些资源、哪些操作需要确认，以及一次失败会给后续步骤留下什么。
 
-**只问了一次，为什么模型会收到两次请求？**
+我们从一个工作区里的单个 Agent 出发，逐步走向可恢复的长任务和多 Agent 协作。每增加一项能力，都希望能从执行记录里回答三个问题。**当时看到了什么？做了什么？为什么能继续？**
 
-在仓库根目录用 **Python 3.10+** 运行。示例只用标准库，模型回复和文件内容都已预设，无需 API Key。
+## 运行架构
 
-```bash
-PYTHONPATH=src python3 examples/run_agent.py
-```
+今天，StoneAgent 可以通过命令行或本地网页连接 DeepSeek，读取、搜索工作区文件，并结合工具返回的内容继续对话。两个入口共用同一套 Python 循环，当前会话保存在内存中，工作区工具只读。
 
-```text
-  live  agent/pre-step  turn=1 step=1 claimed=1
-  live  agent/pre-step  turn=1 step=2 claimed=0
-README 说明：先把输入写入会话日志，再从日志构造下一次模型请求。
-```
+| 组件 | 承担的职责 |
+| --- | --- |
+| [Agent Loop](src/stone_agent/loop.py) | 驱动轮次和步骤，决定何时再次请求模型、执行工具或结束当前轮次。 |
+| [Inbox](src/stone_agent/inbox.py) · [Hooks](src/stone_agent/hooks.py) | 区分下一轮的用户请求与当前任务的补充信息，在执行边界接入自定义行为。 |
+| [Session](src/stone_agent/messages.py) | 记录消息、工具结果与失败尝试，从事件中提取下一次请求需要的历史。 |
+| [Model](src/stone_agent/model.py) · [DeepSeek](src/stone_agent/deepseek.py) | 将模型返回的文本、工具调用和结束原因转换成循环可以处理的事件。 |
+| [Tools](src/stone_agent/tools.py) · [Workspace](src/stone_agent/workspace.py) | 注册工具，在指定目录内执行文件操作，用调用 ID 将结果交还给模型。 |
 
-注意第二行的 **`claimed=0`**。第一步，模型请求读取 README，工具把结果写入会话日志。第二步，收件箱里已经没有新消息，但模型能从日志中读到文件内容，给出回答。这两步属于同一轮对话。
+## 发展路线
 
-想看完整的事件顺序？运行下面的示例，找出 `tool/result` 出现在哪两个 `assistant/message` 之间，再看第二条用户消息何时被领取。
+| 阶段 | 希望解决的问题 |
+| --- | --- |
+| **近期 · 会话恢复** | 关闭程序后，怎样接着处理排队中的请求，并识别上一次执行停在了哪里？ |
+| **随后 · 执行控制与上下文** | 如何取消任务、限制重复调用，并让长对话在有限的上下文中保留关键决定？ |
+| **工具与扩展** | 如何在明确的权限下编辑文件、运行命令，接入 Skills 和 MCP 工具？ |
+| **长期 · 任务协作** | 如何让后台任务与多个 Agent 分工、交接进度，并让用户追踪每个结果的来源？ |
 
-```bash
-PYTHONPATH=src python3 examples/scripted_loop.py
-```
+[完整路线图与 DeepSeek Harness 对照](ROADMAP.md)
 
-## 连接 DeepSeek
+## 开始使用
+
+在仓库根目录使用 Python 3.10+ 启动本地网页。
 
 ```bash
 ./execute
 ```
 
-打开终端显示的本机地址，工作区填 `src/stone_agent`，输入 DeepSeek API Key 并应用配置。可以从这个问题开始。
+打开终端显示的地址，填写 DeepSeek API Key，选择允许分享的工作区。工具读取的内容可能随请求发送给模型。首次使用可以选择 `src/stone_agent`，请 Agent 解释它自己的[运行入口](src/stone_agent/runner.py)。
 
-> 读一下 runner.py。为什么 run_agent() 要在提交消息前记下事件数量？
-
-工具以只读方式访问工作区。文件内容可能随请求发送给模型，在线调用可能产生费用。请只选择允许分享的目录。按 `Ctrl+C` 停止服务。更多选项见[命令行与本地配置](chapters/01-getting-started.md)。
-
-## 学习路线
-
-从 [`run_agent()`](src/stone_agent/runner.py) 开始。这个入口只有四行执行代码，沿着 `submit()` 和 `run()` 就能走进循环。
-
-| 章节 | 带着问题读源码 |
-| --- | --- |
-| [运行与配置](chapters/01-getting-started.md) | 如何在预设回复和真实模型之间切换？ |
-| [Agent Loop](chapters/02-agent-loop.md) | 一轮对话什么时候需要再走一步？ |
-| [Inbox 与 Hook](chapters/03-inbox.md) | 开步前发生异常，已经领走的消息去了哪里？ |
-| [Session 与工具](chapters/04-session-tools.md) | 模型怎么知道哪个结果对应哪次工具调用？ |
-| [五轮对话实验](chapters/05-five-turns.md) | 怎样从请求记录还原一次文件路径纠错？ |
-| [开源项目对照](chapters/06-references.md) | DeepSeek Harness、OpenAI Codex 和 dsh-superagent 如何处理这些问题？ |
-
-## 动手改一处
-
-在 [`scripted_loop.py`](examples/scripted_loop.py) 中改一条预设回复，重新运行示例，再用测试检查消息顺序和工具调用。测试可以完全离线运行。
-
-```bash
-PYTHONPATH=src python3 -m unittest discover -s tests -v
-```
-
-在常用 Python 环境中执行一次 `python -m pip install -e .`，之后就可以省略 `PYTHONPATH=src`。详见[开发环境](CONTRIBUTING.md#开发环境)。
+[运行与配置](chapters/01-getting-started.md) · [循环](chapters/02-agent-loop.md) · [收件箱与扩展点](chapters/03-inbox.md) · [会话与工具](chapters/04-session-tools.md) · [五轮对话实验](chapters/05-five-turns.md) · [开源项目对照](chapters/06-references.md)
 
 ## 许可与品牌
 
