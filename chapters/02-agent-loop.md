@@ -63,4 +63,4 @@ flowchart TD
 
 ---
 
-[返回首页](../README.md) · [上一章](01-getting-started.md) · [下一章](03-inbox.md)
+[返回首页](../README.zh-CN.md) · [上一章](01-getting-started.md) · [下一章](03-inbox.md)

@@ -49,4 +49,4 @@
 
 ---
 
-[返回首页](../README.md) · [上一章](03-inbox.md) · [下一章](05-five-turns.md)
+[返回首页](../README.zh-CN.md) · [上一章](03-inbox.md) · [下一章](05-five-turns.md)

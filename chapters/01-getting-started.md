@@ -48,4 +48,4 @@ python examples/scripted_loop.py
 
 ---
 
-[返回首页](../README.md) · [下一章](02-agent-loop.md)
+[返回首页](../README.zh-CN.md) · [下一章](02-agent-loop.md)
