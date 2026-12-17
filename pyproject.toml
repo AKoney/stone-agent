@@ -9,7 +9,7 @@ description = "A Python learning project for studying agent loops, tool calls an
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT AND LicenseRef-StoneAgent-Logo"
-license-files = ["LICENSE", "BRAND.md", "third_party/DeepSeek-Harness-LICENSE"]
+license-files = ["LICENSE", "BRAND.md", "THIRD_PARTY_NOTICES.md"]
 
 [project.scripts]
 stone-agent = "stone_agent.cli:main"

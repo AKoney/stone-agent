@@ -8,7 +8,8 @@ deepseek.config.*.json
 *.key
 *.pem
 
-# Local conversation traces can include workspace contents
+# Local experiments, notes and conversation traces
+/tmp/
 /chat_demo/
 five_turn_dialogue*.json
 turn*_model_messages.json

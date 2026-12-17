@@ -18,4 +18,4 @@ StoneAgent 是一个用 Python 构建的通用 **Agent Harness**。
 
 ## 许可与品牌
 
-代码和文档采用 [MIT 许可证](LICENSE)。StoneAgent 的名称与 Logo 适用独立的[品牌使用规范](BRAND.md)。第三方材料遵循[各自的许可](third_party/)。
+代码和文档采用 [MIT 许可证](LICENSE)。StoneAgent 的名称与 Logo 适用独立的[品牌使用规范](BRAND.md)。第三方材料的来源和许可原文见[第三方声明](THIRD_PARTY_NOTICES.md)。

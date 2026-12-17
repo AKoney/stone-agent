@@ -1,3 +1,10 @@
+# Third-party notices
+
+## DeepSeek Harness
+
+StoneAgent references the [DeepSeek Harness agent loop and inbox](https://github.com/deepseek-ai/deepseek-harness/tree/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/agent-loop/src) in its Python implementation and learning materials. The [upstream license](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/LICENSE) is reproduced below.
+
+```text
 MIT License
 
 Copyright (c) 2026 DeepSeek
@@ -19,3 +26,4 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```

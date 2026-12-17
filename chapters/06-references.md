@@ -10,7 +10,7 @@ StoneAgent 是独立的 Python 学习项目。以下链接指向阅读时使用�
 
 对照两边的 `step/start`。DeepSeek Harness 通过 [Inbox 投影](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/agent-loop/src/inbox.ts#L105-L107)处理事件，清空待确认的领取记录。StoneAgent 在[写入事件后](../src/stone_agent/loop.py)显式调用 `settle_claim()`。给两处代码分别打断点，观察哪一步改变了 Inbox。
 
-DeepSeek Harness 的版权及 MIT 许可声明见 [第三方许可文件](../third_party/DeepSeek-Harness-LICENSE)。
+DeepSeek Harness 的版权及 MIT 许可声明见[第三方声明](../THIRD_PARTY_NOTICES.md)。
 
 ## 下一步研究
 
@@ -22,4 +22,4 @@ DeepSeek Harness 的版权及 MIT 许可声明见 [第三方许可文件](../thi
 
 ---
 
-[返回首页](../README.zh-CN.md) · [上一章](05-five-turns.md) · [开发指南](../DEVELOPMENT.md)
+[返回首页](../README.zh-CN.md) · [上一章](05-dialogue.md) · [开发指南](../DEVELOPMENT.md)

@@ -44,7 +44,7 @@ python examples/run_agent.py
 python examples/scripted_loop.py
 ```
 
-[单轮示例](../examples/run_agent.py) 只打印一轮的回答和领取情况。[完整循环](../examples/scripted_loop.py) 使用预设模型与模拟工具，先演示两条排队输入，再演示 `pre_step` 拒绝。真实文件与模型实验见[第 05 章](05-five-turns.md)。
+[单轮示例](../examples/run_agent.py) 只打印一轮的回答和领取情况。[完整循环](../examples/scripted_loop.py) 使用预设模型与模拟工具，先演示两条排队输入，再演示 `pre_step` 拒绝。通用对话模板见[第 05 章](05-dialogue.md)。
 
 ---
 

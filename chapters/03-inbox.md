@@ -4,7 +4,7 @@
 
 ## 从提交到确认
 
-沿用[五轮实验](05-five-turns.md)的标记。B 是第二轮用户提交的「读取 runner.py」，X 是第四轮追加的追问。表格按操作完成后的状态记录。
+用 B 表示用户提交的「读取 runner.py」，用 X 表示 Hook 追加的追问。表格按操作完成后的状态记录。
 
 | 时点 | `next_step` | `next_turn` | `_pending_claim` |
 | --- | --- | --- | --- |
@@ -34,9 +34,21 @@
 
 如果 Hook 明确拒绝 B，或在首步把输入清空，循环会调用 `settle_claim()` 清除本次领取记录并暂停。下次调用 `run()` 时，队列里的下一条消息可以继续执行。
 
-## 第四轮的 X 从哪里来
+## 如何在同一轮追加 X
 
-[五轮脚本](../examples/five_turn_dialogue.py) 注册了两个 [Hook](../src/stone_agent/hooks.py)。`record_claim` 记录已经领到的消息。`add_clarification` 在第四轮即将结束时调用 `inject_next_step()`，额外提出一个关于工具结果的问题。
+在[对话模板](../examples/template.py)中创建 `agent` 后、提交问题前，可以注册一个 [Hook](../src/stone_agent/hooks.py)。同一轮可能多次触发收尾检查，下面用 `pending` 确保 X 只注入一次。
+
+```python
+from stone_agent.messages import UserMessage
+
+pending = [UserMessage(agent.ids.next("context"), "请补充说明工具结果的来源。", source="runtime-context")]
+
+def add_clarification(payload):
+    if pending:
+        payload.inbox.inject_next_step(pending.pop())
+
+agent.turn_stopping.use(add_clarification)
+```
 
 1. 回答原问题后，`turn_stopping` 把 X 放入 `next_step`。
 2. 循环再次检查队列，继续当前 Turn。

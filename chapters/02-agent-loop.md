@@ -59,7 +59,7 @@ flowchart TD
 | 04 | [messages.py](../src/stone_agent/messages.py) | 哪些事件能成为下一次请求中的消息？ |
 | 05 | [model.py](../src/stone_agent/model.py) · [deepseek.py](../src/stone_agent/deepseek.py) | 如何把模型响应还原成文本和工具调用？ |
 | 06 | [tools.py](../src/stone_agent/tools.py) · [workspace.py](../src/stone_agent/workspace.py) | 工具参数、返回值和错误如何传回模型？ |
-| 07 | [hooks.py](../src/stone_agent/hooks.py) · [五轮实验](../examples/five_turn_dialogue.py) | 如何在不改动主循环的情况下观察或追加输入？ |
+| 07 | [hooks.py](../src/stone_agent/hooks.py) · [Hook 示例](03-inbox.md) | 如何在不改动主循环的情况下观察或追加输入？ |
 
 ---
 

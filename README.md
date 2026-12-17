@@ -18,4 +18,4 @@ We want developers to choose their own models and tools, see what information an
 
 ## License and brand
 
-The code and documentation use the [MIT License](LICENSE). The StoneAgent name and logo follow separate [brand guidelines](BRAND.md#english). Third-party materials retain [their original licenses](third_party/).
+The code and documentation use the [MIT License](LICENSE). The StoneAgent name and logo follow separate [brand guidelines](BRAND.md#english). See [third-party notices](THIRD_PARTY_NOTICES.md) for upstream licenses.

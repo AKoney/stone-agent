@@ -26,10 +26,11 @@ python -m unittest discover -s tests -v
 | 目录 | 用途 |
 | --- | --- |
 | [src/stone_agent/](src/stone_agent/) | 可安装的运行时代码、命令行与网页资源 |
-| [examples/](examples/) | 可独立运行的教学示例和在线实验 |
+| [examples/](examples/) | 通用对话模板和可独立运行的离线示例 |
 | [chapters/](chapters/) | 每章回答一个问题，链接对应代码和验证方法 |
 | [tests/](tests/) | 验证消息顺序、工具结果和运行边界的回归测试 |
-| [third_party/](third_party/) | 参考实现的第三方许可声明 |
+| `tmp/` | 本地实验、临时测试、讲义和运行记录，按需创建，Git 忽略 |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | 第三方材料的来源与许可原文 |
 
 ## 提交前检查
 
