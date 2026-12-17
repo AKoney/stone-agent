@@ -4,10 +4,18 @@
 
 ## 开发环境
 
+在仓库根目录选择一个 Python 3.10+ 环境。已有 Conda 环境时，直接激活它，例如 `conda activate superenv`。也可以新建虚拟环境。
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
+```
+
+在选好的环境中做一次可编辑安装，让测试、示例和编辑器都能从 `src/stone_agent` 导入当前源码。编辑器也要选择同一个 Python 解释器。
+
+```bash
 python -m pip install -e .
+python -m examples.run_agent
 python -m unittest discover -s tests -v
 ```
 

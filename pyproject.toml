@@ -8,10 +8,14 @@ version = "0.1.0"
 description = "A Python learning project for studying agent loops, tool calls and session history."
 readme = "README.md"
 requires-python = ">=3.10"
-license-files = ["third_party/DeepSeek-Harness-LICENSE"]
+license = "MIT AND LicenseRef-StoneAgent-Logo"
+license-files = ["LICENSE", "BRAND.md", "third_party/DeepSeek-Harness-LICENSE"]
 
 [project.scripts]
 stone-agent = "stone_agent.cli:main"
+
+[tool.setuptools]
+include-package-data = false
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -19,4 +23,4 @@ include = ["stone_agent"]
 namespaces = false
 
 [tool.setuptools.package-data]
-stone_agent = ["web_assets/*.html", "web_assets/*.css", "web_assets/*.js"]
+stone_agent = ["web_assets/*.html", "web_assets/*.css", "web_assets/*.js", "web_assets/logo.png"]

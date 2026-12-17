@@ -109,15 +109,16 @@ class Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, data)
             return
         assets = {
-            "/": ("index.html", "text/html"),
-            "/app.css": ("app.css", "text/css"),
-            "/app.js": ("app.js", "text/javascript"),
+            "/": ("index.html", "text/html; charset=utf-8"),
+            "/app.css": ("app.css", "text/css; charset=utf-8"),
+            "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+            "/logo.png": ("logo.png", "image/png"),
         }
         if self.path not in assets:
             self._json(HTTPStatus.NOT_FOUND, {"error": "页面不存在。"})
             return
         filename, content_type = assets[self.path]
-        self._respond(HTTPStatus.OK, (ASSETS / filename).read_bytes(), f"{content_type}; charset=utf-8")
+        self._respond(HTTPStatus.OK, (ASSETS / filename).read_bytes(), content_type)
 
     def do_POST(self) -> None:
         if self.headers.get("Host") != self.server.authority or self.headers.get("Origin") != self.server.url:

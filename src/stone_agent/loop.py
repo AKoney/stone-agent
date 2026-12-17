@@ -133,9 +133,10 @@ class AgentLoop:
         return message
 
     def run(self) -> None:
-        """对应 ``kick``：当前驱动里一直跑轮次，直到某轮没有留下待处理输入。"""
-        while self._turn():
-            pass
+        """只在有输入时启动轮次。拒绝或首步被清空时暂停处理后续输入。"""
+        while self.inbox.has_pending:
+            if not self._turn():
+                break
 
     def _turn(self) -> bool:
         self._next_turn += 1
@@ -150,15 +151,16 @@ class AgentLoop:
                 proposed_step = phase.step + 1
                 decision = self._pre_step(target, phase, proposed_step)
                 if isinstance(decision, PreStepDecision):
+                    self.inbox.settle_claim()
                     turn_ends = TurnEnd("blocked", decision.reason)
                     return False
-                if turn_ends is not None and not decision.messages:
-                    break
-                # 第一笔领取被改成空：轮次存在，但不打模型。
                 # 工具后续步允许领取为空，因为工具结果已经在日志里。
-                if phase.step == 0 and not decision.messages:
-                    turn_ends = TurnEnd("completed", "empty-enter")
-                    return False
+                if not decision.messages and (phase.step == 0 or turn_ends is not None):
+                    self.inbox.settle_claim()
+                    if phase.step == 0:
+                        turn_ends = TurnEnd("completed", "empty-enter")
+                        return False
+                    break
                 phase.step = proposed_step
                 self.session.append("step/start", turn=phase.turn, step=phase.step)
                 self.inbox.settle_claim()
@@ -192,8 +194,6 @@ class AgentLoop:
             if turn_ends is None:
                 turn_ends = TurnEnd("error", "turn ended without a reason")
             self.session.append("turn/end", turn=phase.turn, reason=turn_ends.kind, detail=turn_ends.detail)
-        if not self.inbox.has_pending:
-            return False
         return True
 
     def _pre_step(self, target: InboxTarget, phase: _Phase, step: int) -> EnteredStep | PreStepDecision:

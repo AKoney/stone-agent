@@ -1,8 +1,12 @@
 """离线示例。安装项目后运行 python3 examples/run_agent.py。"""
 
-from scripted_loop import build_demo
 from stone_agent.interaction import transcript
 from stone_agent.runner import run_agent
+
+if __package__:
+    from .scripted_loop import build_demo
+else:
+    from scripted_loop import build_demo
 
 
 def main() -> None:

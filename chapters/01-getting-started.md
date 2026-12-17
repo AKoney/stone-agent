@@ -12,11 +12,9 @@
 
 ## 终端与示例
 
-用虚拟环境做可编辑安装。后续修改 Python 源码即可直接运行。
+先按[开发环境说明](../CONTRIBUTING.md#开发环境)激活已有环境或创建虚拟环境。在这个环境中执行一次可编辑安装，后续修改 Python 源码即可直接运行。
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
 python -m pip install -e .
 stone-agent --workspace ./src/stone_agent
 ```

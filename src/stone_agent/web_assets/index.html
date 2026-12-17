@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>StoneAgent</title>
+  <link rel="icon" type="image/png" href="/logo.png">
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
   <header class="masthead">
     <div class="masthead-inner">
-      <span class="agent-mark" aria-hidden="true"></span>
+      <img src="/logo.png" width="42" height="42" alt="">
       <h1>StoneAgent</h1>
       <span class="connection-state" id="connection-state" role="status">读取配置中</span>
     </div>
@@ -53,7 +54,7 @@
       </header>
       <div class="chat-body" id="chat-body">
         <div class="empty" id="empty-chat">
-          <span class="agent-mark empty-mark" aria-hidden="true"></span>
+          <img class="empty-mark" src="/logo.png" width="88" height="88" alt="">
           <h3 id="empty-title">先配置工作区</h3>
           <p id="empty-detail">填写目录路径和 API Key，即可开始对话。</p>
         </div>

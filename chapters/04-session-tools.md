@@ -33,7 +33,9 @@
 ]
 ```
 
-`_freeze_request()` 调用 `session.derive_messages()`，适配器再把历史转换为 API 所需的 `messages`。可调用工具的定义在请求的 `tools` 中。Inbox 的队列、领取状态和 `user-4` 这样的本地消息 ID 都不会作为消息字段发送。
+`SessionLog.append()` 每次写入事件时，同步把模型可见的消息或工具结果追加到历史列表。重试产生的 `assistant/attempt` 只留在日志中。`_freeze_request()` 调用 `session.derive_messages()` 获取列表副本，后续追加事件不会改变已发出的请求，也省去了逐步重扫全部事件的开销。
+
+适配器把历史转换为 API 所需的 `messages`。可调用工具的定义在请求的 `tools` 中。Inbox 的队列、领取状态和 `user-4` 这样的本地消息 ID 都不会作为消息字段发送。
 
 ## 同一步中可以调用几个工具
 

@@ -17,6 +17,47 @@ def reply(block):
 
 
 class LoopTests(unittest.TestCase):
+    def test_idle_run_does_not_start_a_turn(self):
+        model = ScriptedModel(script=[reply(TextBlock("回答"))])
+        agent = AgentLoop(model, ToolRegistry())
+        agent.run()
+        self.assertEqual(agent.session.events, [])
+        events = run_agent(agent, "问题")
+        agent.run()
+        self.assertEqual(events[0].data["turn"], 1)
+        self.assertEqual(agent.session.events, events)
+
+    def test_skipped_first_step_consumes_only_the_claimed_input(self):
+        for decision, reason in [(PreStepDecision("reject"), "blocked"), (PreStepDecision("enter"), "completed")]:
+            with self.subTest(decision=decision):
+                agent = AgentLoop(ScriptedModel(), ToolRegistry())
+                agent.pre_step.use(lambda payload, proceed: decision)
+                agent.submit("过滤这条输入")
+                pending = agent.submit("下一轮")
+                agent.run()
+                self.assertEqual(agent.session.events[-1].data["reason"], reason)
+                agent.inbox.return_claims()
+                self.assertEqual(agent.inbox.next_turn, [pending])
+                self.assertEqual(agent.session.derive_messages(), [])
+
+    def test_retry_preserves_history_without_partial_response(self):
+        model = ScriptedModel(script=[
+            [StreamChunk(block=TextBlock("半条回复")), StreamChunk(finish=Finish("error", "中断"))],
+            reply(TextBlock("完整回复")),
+        ])
+        agent = AgentLoop(model, ToolRegistry())
+        agent.request_error.use(lambda error, proceed: error.detail == "中断")
+        with patch.object(model, "stream", wraps=model.stream) as stream:
+            run_agent(agent, "问题")
+
+        first, retry = [call.args[0].messages for call in stream.call_args_list]
+        self.assertEqual(first, retry)
+        history = agent.session.derive_messages()
+        self.assertEqual(history[:-1], list(first))
+        self.assertEqual(history[-1].content, (TextBlock("完整回复"),))
+        history.clear()
+        self.assertEqual(len(agent.session.derive_messages()), len(first) + 1)
+
     def test_failed_tool_is_visible_on_next_step_with_empty_inbox(self):
         model = ScriptedModel(script=[
             reply(ToolCallBlock("bad", "read_file", {"path": "missing.py"})),

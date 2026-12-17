@@ -42,7 +42,7 @@ class Inbox:
         return claimed
 
     def settle_claim(self) -> None:
-        """``step/start`` 之后，这次领取不再退回。"""
+        """开步或 Hook 明确处理完输入后，这次领取不再退回。"""
         self._pending_claim.clear()
 
     def return_claims(self) -> None:

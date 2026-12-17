@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TypeVar
+from typing import Generic, TypeVar
 
 Payload = TypeVar("Payload")
 Result = TypeVar("Result")
@@ -18,11 +18,11 @@ WaterfallListener = Callable[[Payload, Next[Result]], Result]
 SerialListener = Callable[[Payload], None]
 
 
-class Waterfall:
+class Waterfall(Generic[Payload, Result]):
     def __init__(self) -> None:
-        self._listeners: list[WaterfallListener] = []
+        self._listeners: list[WaterfallListener[Payload, Result]] = []
 
-    def use(self, listener: WaterfallListener) -> None:
+    def use(self, listener: WaterfallListener[Payload, Result]) -> None:
         self._listeners.append(listener)
 
     def dispatch(self, payload: Payload, fallback: Callable[[], Result]) -> Result:
@@ -36,11 +36,11 @@ class Waterfall:
         return call(0)
 
 
-class Serial:
+class Serial(Generic[Payload]):
     def __init__(self) -> None:
-        self._listeners: list[SerialListener] = []
+        self._listeners: list[SerialListener[Payload]] = []
 
-    def use(self, listener: SerialListener) -> None:
+    def use(self, listener: SerialListener[Payload]) -> None:
         self._listeners.append(listener)
 
     def dispatch(self, payload: Payload) -> None:

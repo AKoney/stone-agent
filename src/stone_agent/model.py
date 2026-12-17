@@ -6,9 +6,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
-from stone_agent.messages import AssistantMessage, ContentBlock, SystemMessage, UserMessage
+from stone_agent.messages import ContentBlock, HistoryItem
 
-HistoryItem = SystemMessage | UserMessage | AssistantMessage | tuple[str, str, str]
 FinishKind = Literal["stop", "error", "max-tokens"]
 
 

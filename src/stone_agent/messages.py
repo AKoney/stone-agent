@@ -51,6 +51,9 @@ class AssistantMessage:
     reasoning_content: str | None = field(default=None, repr=False)
 
 
+HistoryItem = SystemMessage | UserMessage | AssistantMessage | tuple[str, str, str]
+
+
 @dataclass(frozen=True)
 class ModelSelection:
     provider: str
@@ -80,29 +83,24 @@ class SessionEvent:
 
 
 class SessionLog:
-    """只追加的会话日志。``derive_messages`` 从中投影模型历史。"""
+    """只追加的会话日志。写入事件时同步维护模型历史，避免每一步重扫日志。"""
 
     def __init__(self) -> None:
         self.events: list[SessionEvent] = []
+        self._history: list[HistoryItem] = []
 
     def append(self, type: str, **data: Any) -> SessionEvent:
         event = SessionEvent(seq=len(self.events) + 1, type=type, data=data)
+        if type in ("system/message", "user/message", "assistant/message"):
+            self._history.append(data["message"])
+        elif type == "tool/result":
+            self._history.append((data["call_id"], data["name"], data["output"]))
         self.events.append(event)
         return event
 
-    def derive_messages(self) -> list[SystemMessage | UserMessage | AssistantMessage | tuple[str, str, str]]:
-        """投影模型历史。``assistant/attempt`` 和轮次边界事件不进入请求。"""
-        history: list[SystemMessage | UserMessage | AssistantMessage | tuple[str, str, str]] = []
-        for event in self.events:
-            if event.type == "system/message":
-                history.append(event.data["message"])
-            elif event.type == "user/message":
-                history.append(event.data["message"])
-            elif event.type == "assistant/message":
-                history.append(event.data["message"])
-            elif event.type == "tool/result":
-                history.append((event.data["call_id"], event.data["name"], event.data["output"]))
-        return history
+    def derive_messages(self) -> list[HistoryItem]:
+        """返回独立的历史列表。``assistant/attempt`` 和轮次边界事件不进入请求。"""
+        return self._history.copy()
 
 
 class IdFactory:
