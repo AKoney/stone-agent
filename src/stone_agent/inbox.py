@@ -163,12 +163,19 @@ class Inbox:
         returning = tuple(message for message in self._state.pending_claim if message.id not in queued)
         self._splice("next-turn", 0, 0, returning, outcome="returned")
 
-    def clear(self) -> None:
-        """清空所有待处理输入与未决领取。"""
-        if self._state.next_step:
-            self._splice("next-step", 0, len(self._state.next_step), (), outcome="canceled")
-        if self._state.next_turn:
-            self._splice("next-turn", 0, len(self._state.next_turn), (), outcome="canceled")
+    def queued_ids(self) -> frozenset[str]:
+        state = self._state
+        return frozenset(item.id for item in (*state.next_step, *state.next_turn))
+
+    def clear(self, *, discard_ids: frozenset[str] | None = None) -> None:
+        """结束未决领取。取消指定消息时保留在取消请求之后到达的新输入。"""
+        def discard(target: InboxTarget, queue: list[UserMessage]) -> None:
+            retained = tuple(item for item in queue if discard_ids is not None and item.id not in discard_ids)
+            if len(retained) != len(queue):
+                self._splice(target, 0, len(queue), retained, outcome="canceled")
+
+        discard("next-step", self._state.next_step)
+        discard("next-turn", self._state.next_turn)
         self.settle_claim("canceled")
 
     def _insert(self, target: InboxTarget, message: UserMessage) -> None:

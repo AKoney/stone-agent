@@ -10,8 +10,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from stone_agent.cancellation import Cancellation
 from stone_agent.hooks import Waterfall
 from stone_agent.messages import SessionLog, UserMessage
+from stone_agent.repair import TOOL_NOT_STARTED
 
 ToolBody = Callable[[dict[str, Any]], "ToolOutcome"]
 
@@ -77,20 +79,25 @@ class ToolRegistry:
     ) -> ToolBatchResult:
         concluded = False
         contexts: list[UserMessage] = []
+
+        def skip_if_cancelled(call: ToolCall) -> bool:
+            if should_abort is None or not should_abort():
+                return False
+            log.append(
+                "tool/result",
+                turn=turn,
+                step=step,
+                call_id=call.id,
+                name=call.name,
+                output=f"[{TOOL_NOT_STARTED}] 执行前已取消。",
+                is_error=True,
+                recovery_code=TOOL_NOT_STARTED,
+            )
+            return True
+
         for call in calls:
-            if should_abort is not None and should_abort():
-                outcome = ToolOutcome(output="Error: tool execution aborted before dispatch", is_error=True)
-                log.append(
-                    "tool/result",
-                    turn=turn,
-                    step=step,
-                    call_id=call.id,
-                    name=call.name,
-                    output=outcome.output,
-                    is_error=True,
-                )
+            if skip_if_cancelled(call):
                 continue
-            log.append("tool/call", turn=turn, step=step, call_id=call.id, name=call.name, arguments=call.arguments)
             spec = self._tools.get(call.name)
             if spec is None:
                 outcome = ToolOutcome(output=f"Error: unknown tool {call.name}", is_error=True)
@@ -101,15 +108,26 @@ class ToolRegistry:
                     return current
 
                 prepared = self.pre_execute.dispatch(prepared_call, keep_prepared)
+                if skip_if_cancelled(call):
+                    continue
+                log.append(
+                    "tool/call", turn=turn, step=step, call_id=call.id, name=call.name,
+                    arguments=dict(prepared.arguments),
+                )
+                if skip_if_cancelled(call):
+                    continue
                 try:
                     outcome = spec.run(prepared.arguments)
+                except Cancellation:
+                    raise
                 except Exception as error:
                     outcome = ToolOutcome(output=f"Error: {error}", is_error=True)
 
                 def keep_outcome(current: ToolOutcome = outcome) -> ToolOutcome:
                     return current
 
-                outcome = self.post_execute.dispatch((prepared, outcome), keep_outcome)
+                if should_abort is None or not should_abort():
+                    outcome = self.post_execute.dispatch((prepared, outcome), keep_outcome)
             concluded = concluded or outcome.concludes_turn
             contexts.extend(outcome.additional_contexts)
             log.append(

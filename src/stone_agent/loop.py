@@ -20,8 +20,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from threading import Lock
 from typing import Literal
 
+from stone_agent.cancellation import Cancellation, CancelToken
 from stone_agent.hooks import Serial, Waterfall
 from stone_agent.inbox import Inbox, InboxTarget
 from stone_agent.messages import (
@@ -36,6 +38,7 @@ from stone_agent.messages import (
     UserMessage,
 )
 from stone_agent.model import Finish, LanguageModel, LlmRequest, PreparedLlmCall
+from stone_agent.repair import missing_tool_results
 from stone_agent.tools import ToolCall, ToolRegistry
 
 PreStepKind = Literal["enter", "reject"]
@@ -83,22 +86,6 @@ class EnteredStep:
     selection: ModelSelection
 
 
-class Cancellation(Exception):
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
-
-
-@dataclass
-class CancelToken:
-    aborted: bool = False
-    reason: str = "aborted"
-
-    def raise_if_aborted(self) -> None:
-        if self.aborted:
-            raise Cancellation(self.reason)
-
-
 @dataclass
 class _Phase:
     turn: int = 0
@@ -135,6 +122,7 @@ class AgentLoop:
         self.turn_stopping: Serial[TurnStoppingPayload] = Serial()
         self._system_committed = self.session.system_committed
         self._next_turn = self.session.last_turn
+        self._phase_lock = Lock()
         self._active_phase: _Phase | None = None
 
     @classmethod
@@ -159,15 +147,15 @@ class AgentLoop:
         )
 
     def cancel(self, reason: str = "user", *, keep_inbox: bool = False) -> bool:
-        """请求中止当前运行中的轮次；若当前空闲则返回 False。"""
-        if not keep_inbox:
-            self.inbox.clear()
-        phase = self._active_phase
-        if phase is None:
-            return False
-        phase.cancel.aborted = True
-        phase.cancel.reason = reason
-        return True
+        """只接受活动轮次的首次取消请求。由执行线程在安全点处理队列。"""
+        with self._phase_lock:
+            phase = self._active_phase
+            if phase is None or phase.cancel.aborted:
+                return False
+            if not keep_inbox:
+                phase.cancel.discard_ids = self.inbox.queued_ids()
+            phase.cancel.reason = reason
+            return True
 
     def submit(self, text: str) -> UserMessage:
         message = UserMessage(id=self.ids.next("user"), text=text, source="user")
@@ -183,70 +171,91 @@ class AgentLoop:
     def _turn(self) -> bool:
         self._next_turn += 1
         phase = _Phase(turn=self._next_turn)
-        self.session.append("turn/start", turn=phase.turn)
-        self._active_phase = phase
-        # None 表示这一步的工具还欠一次模型请求，轮次不能关。
-        turn_ends: TurnEnd | None = None
-        target: InboxTarget = "next-turn"
+        with self._phase_lock:
+            self._active_phase = phase
         try:
-            while True:
-                phase.cancel.raise_if_aborted()
-                proposed_step = phase.step + 1
-                if proposed_step > self.max_steps_per_turn:
-                    turn_ends = TurnEnd("error", f"exceeded max steps per turn ({self.max_steps_per_turn})")
-                    return False
-                decision = self._pre_step(target, phase, proposed_step)
-                if isinstance(decision, PreStepDecision):
-                    self.inbox.settle_claim("rejected")
-                    turn_ends = TurnEnd("blocked", decision.reason)
-                    return False
-                # 工具后续步允许领取为空，因为工具结果已经在日志里。
-                if not decision.messages and (phase.step == 0 or turn_ends is not None):
-                    self.inbox.settle_claim("empty-enter")
-                    if phase.step == 0:
-                        turn_ends = TurnEnd("completed", "empty-enter")
-                        return False
-                    break
-                phase.step = proposed_step
-                self.session.append("step/start", turn=phase.turn, step=phase.step)
-                try:
-                    step_end = self._step(decision, phase)
-                    if turn_ends is None or turn_ends.kind != "max-tokens":
-                        if step_end is None:
-                            turn_ends = None
-                        elif step_end.kind == "max-tokens":
-                            turn_ends = TurnEnd("max-tokens")
-                        else:
-                            turn_ends = TurnEnd("completed")
-                finally:
-                    if not self.session.closed:
-                        self.session.append("step/end", turn=phase.turn, step=phase.step)
-                phase.cancel.raise_if_aborted()
-                if turn_ends is not None and not self.inbox.next_step:
-                    self.turn_stopping.dispatch(TurnStoppingPayload(turn=phase.turn, inbox=self.inbox))
-                    phase.cancel.raise_if_aborted()
-                if turn_ends is not None and not self.inbox.next_step:
-                    break
-                target = "next-step"
-        except Cancellation as error:
-            self.inbox.return_claims()
-            turn_ends = TurnEnd("aborted", error.reason)
+            try:
+                self.session.append("turn/start", turn=phase.turn)
+                end, advance = self._run_steps(phase)
+            finally:
+                # 收尾前停止接收取消，防止最后一个检查点之后的请求被悄悄忽略。
+                with self._phase_lock:
+                    self._active_phase = None
+            phase.cancel.raise_if_aborted()
+        except (Cancellation, KeyboardInterrupt) as error:
+            if not self.session.closed:
+                if phase.cancel.discard_ids is None:
+                    self.inbox.return_claims()
+                else:
+                    self.inbox.clear(discard_ids=phase.cancel.discard_ids)
+                reason = error.reason if isinstance(error, Cancellation) else "keyboard-interrupt"
+                self.session.append(
+                    "turn/end", turn=phase.turn, reason="aborted", detail=reason,
+                    keep_inbox=phase.cancel.discard_ids is None,
+                )
             raise
         except BaseException as error:
             if not self.session.closed:
                 self.inbox.return_claims()
-            turn_ends = TurnEnd("error", str(error))
+                self.session.append("turn/end", turn=phase.turn, reason="error", detail=str(error))
             raise
-        finally:
-            self._active_phase = None
-            if turn_ends is None:
-                turn_ends = TurnEnd("error", "turn ended without a reason")
-            if not self.session.closed:
-                self.session.append("turn/end", turn=phase.turn, reason=turn_ends.kind, detail=turn_ends.detail)
-        return True
+        self.session.append("turn/end", turn=phase.turn, reason=end.kind, detail=end.detail)
+        return advance
+
+    def _run_steps(self, phase: _Phase) -> tuple[TurnEnd, bool]:
+        """返回本轮的结束原因，以及是否继续处理排队输入。"""
+        # None 表示工具结果还需要一次模型请求。
+        turn_ends: TurnEnd | None = None
+        target: InboxTarget = "next-turn"
+        while True:
+            phase.cancel.raise_if_aborted()
+            proposed_step = phase.step + 1
+            if proposed_step > self.max_steps_per_turn:
+                turn_ends = TurnEnd("error", f"exceeded max steps per turn ({self.max_steps_per_turn})")
+                return turn_ends, False
+            decision = self._pre_step(target, phase, proposed_step)
+            if isinstance(decision, PreStepDecision):
+                self.inbox.settle_claim("rejected")
+                turn_ends = TurnEnd("blocked", decision.reason)
+                return turn_ends, False
+            # 工具后续步允许领取为空，因为工具结果已经在日志里。
+            if not decision.messages and (phase.step == 0 or turn_ends is not None):
+                self.inbox.settle_claim("empty-enter")
+                if phase.step == 0:
+                    turn_ends = TurnEnd("completed", "empty-enter")
+                    return turn_ends, False
+                return turn_ends, True
+            phase.step = proposed_step
+            start = self.session.append("step/start", turn=phase.turn, step=phase.step)
+            try:
+                step_end = self._step(decision, phase)
+                if turn_ends is None or turn_ends.kind != "max-tokens":
+                    if step_end is None:
+                        turn_ends = None
+                    elif step_end.kind == "max-tokens":
+                        turn_ends = TurnEnd("max-tokens")
+                    else:
+                        turn_ends = TurnEnd("completed")
+            except BaseException:
+                # 中断时只补齐当前步骤欠下的工具结果，生命周期仍由循环关闭。
+                if not self.session.closed:
+                    for result in missing_tool_results(self.session.events[start.seq:]):
+                        self.session.append("tool/result", turn=phase.turn, step=phase.step, **result)
+                raise
+            finally:
+                if not self.session.closed:
+                    self.session.append("step/end", turn=phase.turn, step=phase.step)
+            phase.cancel.raise_if_aborted()
+            if turn_ends is not None and not self.inbox.next_step:
+                self.turn_stopping.dispatch(TurnStoppingPayload(turn=phase.turn, inbox=self.inbox))
+                phase.cancel.raise_if_aborted()
+            if turn_ends is not None and not self.inbox.next_step:
+                return turn_ends, True
+            target = "next-step"
 
     def _pre_step(self, target: InboxTarget, phase: _Phase, step: int) -> EnteredStep | PreStepDecision:
         claimed = self.inbox.claim(target)
+        phase.cancel.raise_if_aborted()
         selection = ModelSelection(self.model.provider, self.model.model)
         prompt = self._assemble(selection)
         payload = PreStepPayload(
@@ -293,7 +302,9 @@ class AgentLoop:
             self._admit_input(entered, phase, first_attempt)
             first_attempt = False
             request = self._freeze_request(entered, prepared)
+            phase.cancel.raise_if_aborted()
             blocks, finish, reasoning_content = self._stream(prepared, request, phase)
+            phase.cancel.raise_if_aborted()
             if finish.kind == "error":
                 attempts += 1
                 self.session.append(
@@ -302,6 +313,7 @@ class AgentLoop:
                     step=phase.step,
                     detail=finish.detail,
                 )
+                phase.cancel.raise_if_aborted()
                 retry = (
                     attempts <= self.max_retries
                     and self.request_error.dispatch(finish, lambda: False)
@@ -310,6 +322,9 @@ class AgentLoop:
                 if not retry:
                     raise RuntimeError(finish.detail or "model request failed")
                 continue
+            tool_calls = [block for block in blocks if block.type == "tool-call"]
+            if len({block.id for block in tool_calls}) != len(tool_calls):
+                raise RuntimeError("同一步骤中出现重复的工具调用 ID")
             message = AssistantMessage(
                 content=tuple(blocks),
                 provider=prepared.provider,
@@ -317,9 +332,9 @@ class AgentLoop:
                 reasoning_content=reasoning_content,
             )
             self.session.append("assistant/message", turn=phase.turn, step=phase.step, message=message)
+            phase.cancel.raise_if_aborted()
             if finish.kind == "max-tokens":
                 return StepEnd("max-tokens")
-            tool_calls = [block for block in blocks if block.type == "tool-call"]
             if not tool_calls:
                 return StepEnd("completed")
             batch = self.tools.execute(
@@ -359,6 +374,7 @@ class AgentLoop:
             self._system_committed = True
         if not first_attempt:
             return
+        phase.cancel.raise_if_aborted()
         self.session.append(
             "step/input-committed",
             turn=phase.turn,

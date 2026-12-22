@@ -10,6 +10,8 @@ const message = element("message");
 const save = element("save");
 const disconnect = element("disconnect");
 const send = element("send");
+const stopButton = element("stop");
+const pending = element("pending");
 const chatBody = element("chat-body");
 const messages = element("messages");
 let configured = false;
@@ -68,6 +70,9 @@ function renderStatus(state, fillForm = false) {
   element("empty-chat").hidden = false;
   for (const item of state.messages) {
     appendMessage(item.role, item.text);
+  }
+  if (state.cancelled) {
+    appendMessage("system", state.hasPending ? "本轮已停止。待处理消息将在下次发送时继续。" : "本轮已停止。");
   }
   chatBody.scrollTop = chatBody.scrollHeight;
   updateControls();
@@ -137,6 +142,24 @@ disconnect.addEventListener("click", async () => {
   workspace.focus();
 });
 
+stopButton.addEventListener("click", async () => {
+  stopButton.disabled = true;
+  const request = pending.dataset.request;
+  try {
+    const result = await api("/api/cancel", { requestId: request });
+    if (pending.dataset.request !== request) return;
+    if (result.cancelled) {
+      pending.textContent = "正在停止，等待当前操作结束…";
+    } else {
+      stopButton.disabled = false;
+    }
+  } catch (error) {
+    if (pending.dataset.request !== request) return;
+    stopButton.disabled = false;
+    setError("chat-error", error.message);
+  }
+});
+
 chatForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const text = message.value.trim();
@@ -146,15 +169,24 @@ chatForm.addEventListener("submit", async (event) => {
   message.value = "";
   updateControls();
   appendMessage("user", text);
-  element("pending").hidden = false;
+  const requestId = crypto.randomUUID();
+  pending.dataset.request = requestId;
+  pending.textContent = "Agent 正在处理…";
+  pending.hidden = false;
+  send.hidden = true;
+  stopButton.disabled = false;
+  stopButton.hidden = false;
   chatBody.scrollTop = chatBody.scrollHeight;
   try {
-    renderStatus(await api("/api/chat", { message: text }));
+    renderStatus(await api("/api/chat", { message: text, requestId }));
   } catch (error) {
     if (error.state) renderStatus(error.state);
     setError("chat-error", error.message);
   } finally {
-    element("pending").hidden = true;
+    delete pending.dataset.request;
+    pending.hidden = true;
+    stopButton.hidden = true;
+    send.hidden = false;
     busy = false;
     updateControls();
     message.focus();

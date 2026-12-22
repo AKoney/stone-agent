@@ -9,6 +9,7 @@ import warnings
 from getpass import GetPassWarning, getpass
 from pathlib import Path
 
+from stone_agent.cancellation import Cancellation
 from stone_agent.config import load_deepseek_config
 from stone_agent.deepseek import MODELS
 from stone_agent.interaction import create_persisted_agent, resume_persisted_agent, transcript
@@ -107,6 +108,11 @@ def main() -> int:
                     events = agent.session.events[before:]
                 else:
                     events = run_agent(agent, text)
+            except Cancellation as error:
+                print(f"已取消：{error.reason}", file=sys.stderr)
+                if not interactive:
+                    return 130
+                continue
             except RuntimeError as error:
                 print(f"请求失败：{error}", file=sys.stderr)
                 if not interactive or agent.session.closed:

@@ -9,13 +9,46 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 
 from stone_agent.inbox import InboxProjectionState, apply_inbox_event
 from stone_agent.messages import SessionEvent, SessionLog, ToolCallBlock
 
 TOOL_NOT_STARTED = "TOOL_NOT_STARTED"
 TOOL_OUTCOME_UNKNOWN = "TOOL_OUTCOME_UNKNOWN"
+
+
+def missing_tool_results(events: Iterable[SessionEvent]) -> Iterator[dict[str, str | bool]]:
+    """只检查当前步骤。取消收尾和崩溃修复使用相同的调用配对规则。"""
+    requested: dict[str, ToolCallBlock] = {}
+    started: set[str] = set()
+    settled: set[str] = set()
+    for event in events:
+        if event.type == "assistant/message":
+            for block in event.data["message"].content:
+                if isinstance(block, ToolCallBlock):
+                    requested[block.id] = block
+        elif event.type == "tool/call":
+            started.add(event.data["call_id"])
+        elif event.type == "tool/result":
+            settled.add(event.data["call_id"])
+
+    for call_id, block in requested.items():
+        if call_id in settled:
+            continue
+        if call_id in started:
+            code = TOOL_OUTCOME_UNKNOWN
+            detail = (
+                "工具调用已记录开始但未记录结果，结果未知。"
+                "仅当操作为只读或幂等时重试；若可能产生副作用，请先核对外部状态。"
+            )
+        else:
+            code = TOOL_NOT_STARTED
+            detail = "工具调用在执行前被中断，如仍需要可重新调用。"
+        yield {
+            "call_id": call_id, "name": block.name, "output": f"[{code}] {detail}",
+            "is_error": True, "recovery_code": code,
+        }
 
 
 def open_turn_closers(events: Iterable[SessionEvent]) -> list[SessionEvent]:
@@ -27,44 +60,20 @@ def open_turn_closers(events: Iterable[SessionEvent]) -> list[SessionEvent]:
     open_turn: int | None = None
     open_step: int | None = None
     inbox_state = InboxProjectionState()
-    requested_calls: list[ToolCallBlock] = []
-    started_ids: set[str] = set()
-    settled_ids: set[str] = set()
-
-    for event in materialized:
+    step_offset = 0
+    for index, event in enumerate(materialized):
         apply_inbox_event(inbox_state, event)
-        event_type = event.type
-        data = event.data
-        if event_type == "turn/start":
-            open_turn = data["turn"]
+        if event.type == "turn/start":
+            open_turn = event.data["turn"]
             open_step = None
-            requested_calls.clear()
-            started_ids.clear()
-            settled_ids.clear()
-        elif event_type == "turn/end":
+        elif event.type == "turn/end":
             open_turn = None
             open_step = None
-            requested_calls.clear()
-            started_ids.clear()
-            settled_ids.clear()
-        elif event_type == "step/start":
-            open_step = data["step"]
-            requested_calls.clear()
-            started_ids.clear()
-            settled_ids.clear()
-        elif event_type == "step/end":
+        elif event.type == "step/start":
+            open_step = event.data["step"]
+            step_offset = index + 1
+        elif event.type == "step/end":
             open_step = None
-            requested_calls.clear()
-            started_ids.clear()
-            settled_ids.clear()
-        elif event_type == "assistant/message" and open_step is not None:
-            for block in data["message"].content:
-                if isinstance(block, ToolCallBlock):
-                    requested_calls.append(block)
-        elif event_type == "tool/call" and open_step is not None:
-            started_ids.add(data["call_id"])
-        elif event_type == "tool/result" and open_step is not None:
-            settled_ids.add(data["call_id"])
 
     if open_turn is None:
         return []
@@ -99,34 +108,8 @@ def open_turn_closers(events: Iterable[SessionEvent]) -> list[SessionEvent]:
             )
 
     if open_step is not None:
-        for block in requested_calls:
-            if block.id in settled_ids:
-                continue
-            if block.id in started_ids:
-                push(
-                    "tool/result",
-                    turn=open_turn,
-                    step=open_step,
-                    call_id=block.id,
-                    name=block.name,
-                    output=(
-                        f"[{TOOL_OUTCOME_UNKNOWN}] 工具调用已记录开始但未记录结果，结果未知。"
-                        "仅当操作为只读或幂等时重试；若可能产生副作用，请先核对外部状态。"
-                    ),
-                    is_error=True,
-                    recovery_code=TOOL_OUTCOME_UNKNOWN,
-                )
-            else:
-                push(
-                    "tool/result",
-                    turn=open_turn,
-                    step=open_step,
-                    call_id=block.id,
-                    name=block.name,
-                    output=f"[{TOOL_NOT_STARTED}] 工具调用在执行前被中断，如仍需要可重新调用。",
-                    is_error=True,
-                    recovery_code=TOOL_NOT_STARTED,
-                )
+        for result in missing_tool_results(materialized[step_offset:]):
+            push("tool/result", turn=open_turn, step=open_step, **result)
         push("step/end", turn=open_turn, step=open_step)
 
     push("turn/end", turn=open_turn, reason="interrupted", detail="session interrupted")

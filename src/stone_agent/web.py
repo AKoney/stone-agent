@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
+from stone_agent.cancellation import Cancellation
 from stone_agent.deepseek import MODELS
 from stone_agent.interaction import create_persisted_agent, resume_persisted_agent, transcript
 from stone_agent.runner import run_agent
@@ -22,6 +23,8 @@ HOST = "127.0.0.1"
 class WebSession:
     def __init__(self, session_dir: Path | None = None) -> None:
         self.lock = Lock()
+        self._request_lock = Lock()
+        self._request_id: str | None = None
         self.store = JsonlSessionStore(session_dir)
         self.agent = None
         self.session_id = ""
@@ -85,17 +88,34 @@ class WebSession:
         message = data.get("message")
         if not isinstance(message, str) or not message.strip():
             raise ValueError("请输入消息。")
+        request_id = data.get("requestId")
+        if request_id is not None and not isinstance(request_id, str):
+            raise ValueError("请求 ID 必须是字符串。")
+        with self._request_lock:
+            self._request_id = request_id
         try:
             run_agent(self.agent, message.strip())
+        except Cancellation as error:
+            return {
+                **self.status(),
+                "cancelled": True,
+                "reason": error.reason,
+                "hasPending": self.agent.inbox.has_pending,
+            }
         finally:
+            with self._request_lock:
+                self._request_id = None
             if self.agent.session.closed:
                 self.disconnect()
         return self.status()
 
-    def cancel(self) -> dict:
-        agent = self.agent
-        cancelled = agent.cancel("user", keep_inbox=True) if agent is not None else False
-        return {"cancelled": cancelled}
+    def cancel(self, request_id: str | None = None) -> dict:
+        # chat 持有会话锁。取消单独同步，避免迟到的停止请求中断下一次对话。
+        with self._request_lock:
+            if request_id is not None and request_id != self._request_id:
+                return {"cancelled": False}
+            agent = self.agent
+            return {"cancelled": agent.cancel("user", keep_inbox=True) if agent else False}
 
     def disconnect(self) -> dict:
         if self.agent is not None:
@@ -175,16 +195,15 @@ class Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.FORBIDDEN, {"error": "请求必须来自本机 Agent 页面。"})
             return
         session = self.server.session
-        if self.path == "/api/cancel":
-            result = session.cancel()
-            self._json(HTTPStatus.OK, result)
-            return
         routes = {"/api/configure": session.configure, "/api/resume": session.resume, "/api/chat": session.chat}
-        if self.path not in (*routes, "/api/disconnect"):
+        if self.path not in (*routes, "/api/disconnect", "/api/cancel"):
             self._json(HTTPStatus.NOT_FOUND, {"error": "操作不存在。"})
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            if self.path == "/api/cancel" and length == 0:
+                self._json(HTTPStatus.OK, session.cancel())
+                return
             if not 0 < length <= 1024 * 1024 or self.headers.get_content_type() != "application/json":
                 raise ValueError
             data = json.loads(self.rfile.read(length))
@@ -192,6 +211,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except (ValueError, UnicodeError):
             self._json(HTTPStatus.BAD_REQUEST, {"error": "请求格式有误。"})
+            return
+
+        if self.path == "/api/cancel":
+            self._json(HTTPStatus.OK, session.cancel(data.get("requestId")))
             return
 
         with session.lock:
