@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import replace
-from pathlib import Path
 from threading import RLock
 from typing import Any, Protocol
 
@@ -23,8 +22,6 @@ SessionObserver = Callable[[SessionEvent], None]
 
 
 class SessionWriter(Protocol):
-    path: Path
-
     def write(self, event: SessionEvent) -> None: ...
 
     def close(self) -> None: ...
@@ -48,10 +45,6 @@ class SessionLog:
             apply_session_event(self._state, event)
             apply_inbox_event(self.inbox_state, event)
             self.events.append(event)
-
-    @classmethod
-    def from_events(cls, events: Iterable[SessionEvent]) -> SessionLog:
-        return cls(events)
 
     def subscribe(self, observer: SessionObserver) -> Callable[[], None]:
         self._observers.append(observer)
@@ -77,9 +70,6 @@ class SessionLog:
     @property
     def closed(self) -> bool:
         return self._closed
-
-    def writes_to(self, path: Path) -> bool:
-        return not self.closed and self._writer is not None and self._writer.path == path
 
     def close(self) -> None:
         with self._lock:
@@ -116,6 +106,10 @@ class SessionLog:
     def derive_messages(self) -> list[HistoryItem]:
         """返回独立的历史列表。``assistant/attempt`` 和轮次边界事件不进入请求。"""
         return self._state.history.copy()
+
+    def message_sources(self) -> tuple[int, ...]:
+        """与 derive_messages 逐项对应的事件序号。仅在需要追溯压缩来源时计算。"""
+        return tuple(event.seq for event in self.events for _ in event.history_items)
 
     def to_jsonl(self) -> str:
         return "\n".join(event_to_json(event) for event in self.events) + ("\n" if self.events else "")

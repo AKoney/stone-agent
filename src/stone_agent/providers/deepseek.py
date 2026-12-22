@@ -20,7 +20,7 @@ from stone_agent.context.budget import ContextBudget
 from stone_agent.messages import TextBlock, ToolCallBlock
 from stone_agent.policies.retry import http_error_kind
 from stone_agent.providers.base import ErrorKind, Finish, LlmRequest, PreparedLlmCall, StreamChunk, TokenUsage
-from stone_agent.providers.chat import chat_input, chat_messages as _api_messages
+from stone_agent.providers.chat import chat_input
 
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 MODELS = ("deepseek-flash", "deepseek-v4-pro")

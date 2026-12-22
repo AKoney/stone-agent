@@ -13,6 +13,13 @@ class TokenMeter(Protocol):
         ...
 
 
+def count_input(meter: TokenMeter, request: LlmRequest) -> int:
+    value = meter.count_input(request)
+    if type(value) is not int or value < 0:
+        raise ValueError("TokenMeter.count_input 必须返回非负整数")
+    return value
+
+
 class EstimatedTokenMeter:
     """通用近似值。需要模型专用分词器时可替换整个计量器。"""
 

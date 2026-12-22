@@ -13,8 +13,8 @@ from threading import Lock
 
 from stone_agent.config import parse_context_budget
 from stone_agent.context.budget import ContextBudgetExceeded
+from stone_agent.core import run_agent
 from stone_agent.core.cancellation import Cancellation
-from stone_agent.core.runner import run_agent
 from stone_agent.interfaces.interaction import (
     context_summary,
     create_persisted_agent,
@@ -24,7 +24,7 @@ from stone_agent.interfaces.interaction import (
 from stone_agent.providers.deepseek import MODELS
 from stone_agent.session.storage import JsonlSessionStore, SessionBusyError
 
-ASSETS = files("stone_agent").joinpath("web_assets")
+ASSETS = files("stone_agent.interfaces.web").joinpath("assets")
 HOST = "127.0.0.1"
 
 

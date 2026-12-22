@@ -10,8 +10,8 @@ from pathlib import Path
 
 from stone_agent.config import agent_options
 from stone_agent.context.budget import ContextBudgetExceeded
+from stone_agent.core import run_agent
 from stone_agent.core.cancellation import Cancellation
-from stone_agent.core.runner import run_agent
 from stone_agent.interfaces.interaction import (
     context_summary,
     create_persisted_agent,

@@ -3,10 +3,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from stone_agent.core import AgentLoop, run_agent
 from stone_agent.core.cancellation import Cancellation
 from stone_agent.core.lifecycle import PreStepDecision
-from stone_agent.core.loop import AgentLoop
-from stone_agent.core.runner import run_agent
 from stone_agent.interfaces.interaction import create_persisted_agent, resume_persisted_agent, transcript
 from stone_agent.interfaces.web import WebSession
 from stone_agent.messages import (
@@ -16,7 +15,7 @@ from stone_agent.messages import (
     UserMessage,
 )
 from stone_agent.providers import Finish, ScriptedModel, StreamChunk
-from stone_agent.providers.deepseek import _api_messages
+from stone_agent.providers.chat import chat_messages
 from stone_agent.session import SessionLog
 from stone_agent.session.repair import TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN, open_turn_closers, repair_session_log
 from stone_agent.session.storage import JsonlSessionStore
@@ -137,7 +136,7 @@ class SessionReplayTests(unittest.TestCase):
             with patch.object(resumed_model, "stream", wraps=resumed_model.stream) as stream:
                 events = run_agent(resumed, "刚才读了什么文件？")
 
-        sent = _api_messages(stream.call_args_list[0].args[0])
+        sent = chat_messages(stream.call_args_list[0].args[0])
         self.assertEqual(
             [m["role"] for m in sent],
             ["system", "user", "user", "assistant", "tool", "user", "assistant", "user", "user"],
@@ -156,8 +155,7 @@ class StorageAndRepairTests(unittest.TestCase):
             (workspace / "hello.py").write_text("print('hi')", encoding="utf-8")
             store = JsonlSessionStore(base / "sessions")
 
-            header, session = store.create(workspace, provider="deepseek", model="deepseek-flash", session_id="s-001")
-            store.attach(header.session_id, session)
+            _, session = store.create(workspace, provider="deepseek", model="deepseek-flash", session_id="s-001")
             agent = AgentLoop(
                 ScriptedModel(script=[reply(TextBlock("第一轮完成"))]),
                 workspace_tools(workspace),

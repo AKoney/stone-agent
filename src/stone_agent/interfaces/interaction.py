@@ -5,7 +5,7 @@ from pathlib import Path
 
 from stone_agent.context.budget import ContextBudget
 from stone_agent.context.system_prompt import WORKSPACE_INSTRUCTIONS as DEFAULT_INSTRUCTIONS
-from stone_agent.core.loop import AgentLoop
+from stone_agent.core import AgentLoop
 from stone_agent.messages import TextBlock
 from stone_agent.providers.deepseek import DEFAULT_BASE_URL, MODELS, DeepSeekModel
 from stone_agent.session import SessionEvent, SessionLog
@@ -69,7 +69,7 @@ def resume_persisted_agent(
     stream: bool = True,
     context_budget: ContextBudget | None = None,
 ) -> tuple[SessionHeader, AgentLoop]:
-    header, session = store.open(session_id, repair=True)
+    header, session = store.open(session_id)
     return _bind_agent(header, session, api_key, model, base_url, thinking, reasoning_effort, stream, context_budget)
 
 
@@ -115,7 +115,10 @@ def context_summary(events: list[SessionEvent]) -> str:
         if event.type == "context/estimate":
             limit = data["input_limit"]
             budget = f" / {limit:,}" if limit is not None else "（请配置 context_budget）"
-            return f"Step {data['step']} · 预计输入 {data['input_tokens']:,}{budget} token{actual}"
+            tokens = data["input_tokens"]
+            original = data.get("original_input_tokens", tokens)
+            label = f"压缩 {original:,} → " if original > tokens else ""
+            return f"Step {data['step']} · 预计输入 {label}{tokens:,}{budget} token{actual}"
         if event.type == "turn/start":
             break
     return ""
@@ -129,9 +132,6 @@ def transcript(events: Iterable[SessionEvent]) -> list[dict[str, str]]:
                 messages.append({"role": "user", "text": message.text})
         if event.type == "guard/stop":
             messages.append({"role": "system", "text": event.data["detail"]})
-        elif event.type == "agent/inbox/settled" and event.data["outcome"] == "review":
-            originals = "\n".join(event.data["originals"])
-            messages.append({"role": "system", "text": f"旧会话输入可能只写入了一部分，请核对原文后继续：\n{originals}"})
         elif event.type == "assistant/message":
             text = "".join(
                 block.text for block in event.data["message"].content if isinstance(block, TextBlock)

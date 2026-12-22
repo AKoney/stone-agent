@@ -23,8 +23,9 @@ from threading import Lock
 
 from stone_agent.context.budget import ContextBudget, ContextBudgetExceeded
 from stone_agent.context.builder import assemble_prompt, freeze_request
+from stone_agent.context.compaction import compact_history
 from stone_agent.context.system_prompt import DEFAULT_INSTRUCTIONS
-from stone_agent.context.token_meter import EstimatedTokenMeter, TokenMeter
+from stone_agent.context.token_meter import EstimatedTokenMeter, TokenMeter, count_input
 from stone_agent.core.cancellation import Cancellation
 from stone_agent.core.inbox import Inbox, InboxTarget
 from stone_agent.core.lifecycle import (
@@ -374,14 +375,28 @@ class AgentLoop:
         request = freeze_request(
             entered.prompt, prepared, history, max_output_tokens=budget.reserved_output if budget else None,
         )
-        estimated = self.token_meter.count_input(request)
-        if type(estimated) is not int or estimated < 0:
-            raise ValueError("TokenMeter.count_input 必须返回非负整数")
+        original = estimated = count_input(self.token_meter, request)
         phase.cancel.raise_if_aborted()
+        if budget and estimated > budget.input_limit:
+            result = compact_history(
+                request, sources=self.session.message_sources(), input_budget=budget.input_limit,
+                original_tokens=original, meter=self.token_meter, check_cancelled=phase.cancel.raise_if_aborted,
+            )
+            phase.cancel.raise_if_aborted()
+            request, estimated = result.request, result.input_tokens
+            if estimated < original:
+                self.session.append(
+                    "context/compaction", turn=phase.turn, step=phase.step,
+                    before_tokens=original, after_tokens=estimated, input_limit=budget.input_limit,
+                    source_ranges=[list(span) for span in result.source_ranges],
+                    trimmed_results=list(result.trimmed_results),
+                    brief=result.brief,
+                )
+                phase.cancel.raise_if_aborted()
         exceeded = budget is not None and estimated > budget.input_limit
         self.session.append(
             "context/estimate", turn=phase.turn, step=phase.step,
-            provider=request.provider, model=request.model, input_tokens=estimated,
+            provider=request.provider, model=request.model, input_tokens=estimated, original_input_tokens=original,
             window=budget.window if budget else None, reserved_output=request.max_output_tokens,
             safety_margin=budget.safety_margin if budget else None,
             input_limit=budget.input_limit if budget else None, exceeded=exceeded,

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src/stone_agent/web_assets/logo.png" width="168" height="168" alt="一朵红玫瑰从翻滚的石头上绽放">
+  <img src="src/stone_agent/interfaces/web/assets/logo.png" width="168" height="168" alt="一朵红玫瑰从翻滚的石头上绽放">
 </p>
 
 <h1 align="center">StoneAgent</h1>

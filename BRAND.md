@@ -1,6 +1,6 @@
 # StoneAgent
 
-<img src="src/stone_agent/web_assets/logo.png" width="128" height="128" alt="滚石与玫瑰 · A rolling stone and a rose">
+<img src="src/stone_agent/interfaces/web/assets/logo.png" width="128" height="128" alt="滚石与玫瑰 · A rolling stone and a rose">
 
 [简体中文](#简体中文) · [English](#english)
 
@@ -16,7 +16,7 @@
 
 ### Logo 使用条款（`LicenseRef-StoneAgent-Logo`）
 
-滚石与玫瑰 [Logo](src/stone_agent/web_assets/logo.png) 是 StoneAgent 的品牌标识。项目的 [MIT 许可证](LICENSE)适用于代码和文档，不涵盖 Logo。以下条款仅适用于 Logo。
+滚石与玫瑰 [Logo](src/stone_agent/interfaces/web/assets/logo.png) 是 StoneAgent 的品牌标识。项目的 [MIT 许可证](LICENSE)适用于代码和文档，不涵盖 Logo。以下条款仅适用于 Logo。
 
 - **介绍项目**时，可以在文章、教程、演示或项目列表中展示原图。请标明 StoneAgent，等比缩放并保留完整图案。
 - **分发软件**时，可以随 StoneAgent 的源码、安装包和文档一同分发原图及本说明。分支项目可保留原图来注明上游来源，请为自己的产品使用独立标识。
@@ -36,7 +36,7 @@ Use **StoneAgent** in prose, `stone-agent` for the repository and CLI, and `ston
 
 ### Logo terms (`LicenseRef-StoneAgent-Logo`)
 
-The rolling stone and rose [logo](src/stone_agent/web_assets/logo.png) identifies StoneAgent. The [MIT License](LICENSE) covers the code and documentation and excludes the logo. These terms apply only to the logo.
+The rolling stone and rose [logo](src/stone_agent/interfaces/web/assets/logo.png) identifies StoneAgent. The [MIT License](LICENSE) covers the code and documentation and excludes the logo. These terms apply only to the logo.
 
 - **Project references.** You may display the original logo in articles, tutorials, presentations, and project listings about StoneAgent. Identify StoneAgent, scale the image proportionally, and keep the artwork intact.
 - **Software distribution.** You may redistribute the original logo with StoneAgent source code, packages, and documentation, together with these guidelines. Forks may retain the logo to identify the upstream project. Use a distinct identity for your own product.

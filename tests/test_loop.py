@@ -3,12 +3,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from stone_agent.core import AgentLoop, run_agent
 from stone_agent.core.lifecycle import PreStepDecision
-from stone_agent.core.loop import AgentLoop
-from stone_agent.core.runner import run_agent
 from stone_agent.messages import TextBlock, ToolCallBlock, UserMessage
 from stone_agent.providers import Finish, ScriptedModel, StreamChunk
-from stone_agent.providers.deepseek import _api_messages
+from stone_agent.providers.chat import chat_messages
 from stone_agent.tools import ToolRegistry
 from stone_agent.tools.workspace import workspace_tools
 
@@ -80,7 +79,7 @@ class LoopTests(unittest.TestCase):
             with patch.object(model, "stream", wraps=model.stream) as stream:
                 events = run_agent(agent, "读取文件")
 
-        requests = [_api_messages(call.args[0]) for call in stream.call_args_list]
+        requests = [chat_messages(call.args[0]) for call in stream.call_args_list]
         self.assertEqual(claims, [["读取文件"], [], []])
         self.assertEqual([m["role"] for m in requests[1]], ["system", "user", "assistant", "tool"])
         self.assertEqual(requests[1][-1]["tool_call_id"], "bad")

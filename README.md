@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src/stone_agent/web_assets/logo.png" width="168" height="168" alt="A red rose blooming from a rolling stone">
+  <img src="src/stone_agent/interfaces/web/assets/logo.png" width="168" height="168" alt="A red rose blooming from a rolling stone">
 </p>
 
 <h1 align="center">StoneAgent</h1>

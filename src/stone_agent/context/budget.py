@@ -27,7 +27,9 @@ class ContextBudgetExceeded(RuntimeError):
     def __init__(self, estimated_input: int, budget: ContextBudget) -> None:
         self.estimated_input = estimated_input
         self.budget = budget
+        self.deficit = estimated_input - budget.input_limit
         super().__init__(
-            f"预计输入 {estimated_input} token，超过上下文输入预算 {budget.input_limit} token。"
+            f"预计输入 {estimated_input} token，超过上下文输入预算 {budget.input_limit} token，"
+            f"还需减少 {self.deficit} token。"
             "本步未发送，请检查 context_budget 或新建会话。"
         )

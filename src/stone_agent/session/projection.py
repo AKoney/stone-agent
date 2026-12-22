@@ -39,21 +39,16 @@ def fold_session_state(events: Iterable[SessionEvent]) -> SessionProjectionState
 def apply_session_event(state: SessionProjectionState, event: SessionEvent) -> None:
     event_type = event.type
     data = event.data
+    state.history.extend(event.history_items)
     if event_type == "turn/start":
         turn = data.get("turn")
         if type(turn) is int and turn > state.last_turn:
             state.last_turn = turn
     elif event_type == "system/message":
-        state.history.append(data["message"])
         state.system_committed = True
-    elif event_type in ("user/message", "step/input-committed"):
+    elif event_type == "step/input-committed":
         for message in event.input_messages:
-            state.history.append(message)
             state.max_id_serial = max(state.max_id_serial, _parse_id_serial(message.id))
-    elif event_type == "assistant/message":
-        state.history.append(data["message"])
-    elif event_type == "tool/result":
-        state.history.append((data["call_id"], data["name"], data["output"]))
     elif event_type == "agent/inbox/spliced":
         for message in data.get("inserted", ()):
             state.max_id_serial = max(state.max_id_serial, _parse_id_serial(message.id))
@@ -67,7 +62,6 @@ class InboxProjectionState:
     next_turn: list[UserMessage] = field(default_factory=list)
     next_step: list[UserMessage] = field(default_factory=list)
     pending_claim: list[UserMessage] = field(default_factory=list)
-    legacy_partial: bool = False
 
 
 def _splice_queue(
@@ -126,13 +120,6 @@ def apply_inbox_event(state: InboxProjectionState, event: SessionEvent) -> None:
         if tuple(data["claimed_ids"]) != tuple(item.id for item in state.pending_claim):
             raise ValueError("输入确认与已领取的消息 ID 不匹配")
         state.pending_claim = []
-        state.legacy_partial = False
-    elif event_type == "user/message":
-        # v1 逐条记录用户消息，直到有模型响应才知道整批已提交。
-        state.legacy_partial = bool(state.pending_claim)
-    elif event_type in ("assistant/message", "assistant/attempt", "turn/end"):
-        state.pending_claim = []
-        state.legacy_partial = False
 
 
 def fold_inbox_state(events: Iterable[SessionEvent]) -> InboxProjectionState:

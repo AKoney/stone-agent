@@ -23,4 +23,4 @@ include = ["stone_agent", "stone_agent.*"]
 namespaces = false
 
 [tool.setuptools.package-data]
-stone_agent = ["web_assets/*.html", "web_assets/*.css", "web_assets/*.js", "web_assets/logo.png"]
+"stone_agent.interfaces.web" = ["assets/*.html", "assets/*.css", "assets/*.js", "assets/logo.png"]

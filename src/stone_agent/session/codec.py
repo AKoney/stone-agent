@@ -109,8 +109,6 @@ def encode_event(event: SessionEvent) -> dict[str, Any]:
     data = dict(event.data)
     if event.type == "system/message":
         data["message"] = _encode_system_message(data["message"])
-    elif event.type == "user/message":
-        data["message"] = _encode_user_message(data["message"])
     elif event.type in ("step/input-committed", "agent/inbox/settled"):
         data["claimed_ids"] = list(data["claimed_ids"])
         if event.type == "step/input-committed":
@@ -149,8 +147,6 @@ def decode_event(raw: Any) -> SessionEvent:
             raise ValueError("tool/result requires string output")
     if event_type == "system/message":
         data["message"] = _decode_system_message(data.get("message"))
-    elif event_type == "user/message":
-        data["message"] = _decode_user_message(data.get("message"))
     elif event_type in ("step/input-committed", "agent/inbox/settled"):
         ids = data.get("claimed_ids")
         if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
@@ -160,12 +156,8 @@ def decode_event(raw: Any) -> SessionEvent:
             if not isinstance(data.get("messages"), list):
                 raise ValueError("step/input-committed requires a list of messages")
             data["messages"] = tuple(_decode_user_message(item) for item in data["messages"])
-        elif data.get("outcome") not in ("consumed", "rejected", "empty-enter", "canceled", "review"):
+        elif data.get("outcome") not in ("consumed", "rejected", "empty-enter", "canceled"):
             raise ValueError("invalid claim outcome")
-        elif data["outcome"] == "review":
-            originals = data.get("originals")
-            if not isinstance(originals, list) or len(originals) != len(ids) or not all(isinstance(s, str) for s in originals):
-                raise ValueError("review requires original text for each claim")
     elif event_type == "assistant/message":
         data["message"] = _decode_assistant_message(data.get("message"))
     elif event_type == "agent/inbox/spliced":

@@ -1,21 +1,20 @@
 import io
+import json
 import os
 import subprocess
 import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from stone_agent.core.loop import AgentLoop
+from stone_agent.core import AgentLoop
 from stone_agent.interfaces import cli
-from stone_agent.interfaces.interaction import resume_persisted_agent, transcript
+from stone_agent.interfaces.interaction import resume_persisted_agent
 from stone_agent.interfaces.web import WebSession
-from stone_agent.messages import ToolCallBlock, UserMessage
+from stone_agent.messages import ToolCallBlock
 from stone_agent.providers import Finish, ScriptedModel, StreamChunk
-from stone_agent.session import SessionLog
 from stone_agent.session.storage import JsonlSessionStore, SessionBusyError, _JsonlWriter
 from stone_agent.tools import ToolOutcome, ToolRegistry, ToolSpec
 
@@ -40,22 +39,20 @@ class SessionStorageTests(unittest.TestCase):
 
     def test_exclusive_writer_same_process_and_read_only_live_snapshot(self):
         _, log = self.create()
-        detach = self.store.attach("test", log)
         log.append("turn/start", turn=1)
         other = JsonlSessionStore(self.store.root)
         original = self.path.read_bytes()
         with self.assertRaisesRegex(SessionBusyError, "占用"):
             other.open("test")
-        _, view = other.open("test", repair=False)
+        _, view = other.snapshot("test")
         self.assertEqual(view.events, log.events)
         with self.assertRaises(RuntimeError):
             view.append("turn/end", turn=1)
-        with self.assertRaises(ValueError):
-            other.attach("test", view)
+        self.assertTrue(view.closed)
         self.assertEqual(other.list_sessions()[0].event_count, 1)
         self.assertEqual(self.path.read_bytes(), original)
         self.create("independent")
-        detach()
+        log.close()
         with self.assertRaises(RuntimeError):
             log.append("turn/end", turn=1)
         _, resumed = self.reopen()
@@ -205,42 +202,34 @@ os._exit(0)
         self.path.write_bytes(prefix)
         self.reopen()
 
-    def test_v1_upgrade_failure_keeps_original_and_releases_lock(self):
+    def test_unsupported_version_is_never_rewritten_or_listed(self):
         header, log = self.create()
         log.close()
-        raw = (replace(header, format_version=1).to_json() + "\n").encode("utf-8")
-        self.path.write_bytes(raw)
-        with patch.object(Path, "replace", side_effect=OSError("replace failed")):
-            with self.assertRaisesRegex(OSError, "replace failed"):
-                self.store.open("test")
-        self.assertEqual(self.path.read_bytes(), raw)
+        current = self.path.read_bytes()
+        for version in (1, 3, True, "2"):
+            with self.subTest(version=version):
+                raw = json.loads(header.to_json())
+                raw["format_version"] = version
+                invalid = (json.dumps(raw) + "\n").encode()
+                self.path.write_bytes(invalid)
+                for reader in (self.store.open, self.store.snapshot):
+                    with self.assertRaisesRegex(ValueError, "只支持 v2"):
+                        reader("test")
+                self.assertEqual(self.store.list_sessions(), [])
+                self.assertEqual(self.path.read_bytes(), invalid)
+        self.path.write_bytes(current)
         self.assertEqual(self.reopen()[0].format_version, 2)
 
-    def test_v1_partial_batch_preserves_originals_for_review_and_can_continue(self):
-        header, log = self.create()
+    def test_single_input_in_batch_log_is_rejected_without_repair(self):
+        _, log = self.create()
         log.close()
-        legacy = SessionLog()
-        batch = (UserMessage("user-1", "A"), UserMessage("user-2", "B"))
-        legacy.append("agent/inbox/spliced", target="next-step", start=0, inserted=batch)
-        legacy.append("turn/start", turn=1)
-        legacy.append("agent/inbox/spliced", target="next-step", start=0, removed_count=2, outcome="claimed")
-        legacy.append("step/start", turn=1, step=1)
-        legacy.append("user/message", turn=1, step=1, message=UserMessage("user-3", "merged"))
-        raw = replace(header, format_version=1).to_json() + "\n" + legacy.to_jsonl()
-        self.path.write_text(raw, encoding="utf-8")
-        self.assertEqual(self.store.snapshot("test")[0].format_version, 1)
-        self.assertEqual(self.path.read_text(encoding="utf-8"), raw)
-        upgraded, session = self.reopen()
-        self.assertEqual(upgraded.format_version, 2)
-        self.assertIn(legacy.to_jsonl(), self.path.read_text(encoding="utf-8"))
-        self.assertEqual(session.derive_messages(), [UserMessage("user-3", "merged")])
-        self.assertEqual(session.inbox_state.next_turn, [])
-        self.assertIn("A\nB", transcript(session.events)[-1]["text"])
-        agent = AgentLoop(ScriptedModel(script=[[StreamChunk(finish=Finish("stop"))]]), ToolRegistry(), session=session)
-        agent.submit("C")
-        agent.run()
-        session.close()
-        self.assertEqual(self.reopen()[1].events, session.events)
+        record = {"seq": 1, "type": "user/message", "data": {"message": {"id": "user-1", "text": "A"}}}
+        raw = self.path.read_bytes() + (json.dumps(record) + "\n").encode()
+        self.path.write_bytes(raw)
+        for reader in (self.store.open, self.store.snapshot):
+            with self.assertRaisesRegex(ValueError, "step/input-committed"):
+                reader("test")
+        self.assertEqual(self.path.read_bytes(), raw)
 
     def test_cli_resume_waits_for_input_and_releases_lock_on_eof(self):
         _, log = self.create()

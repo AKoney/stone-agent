@@ -3,7 +3,6 @@
 import subprocess
 import sys
 import unittest
-from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -16,35 +15,16 @@ from stone_agent.tools import ToolRegistry
 
 
 class PackageLayoutTests(unittest.TestCase):
-    def test_legacy_names_reference_canonical_implementations(self):
-        modules = [
-            ("loop", "core.loop", "AgentLoop"),
-            ("loop", "core.lifecycle", "PreStepDecision"),
-            ("loop", "core.cancellation", "Cancellation"),
-            ("runner", "core.runner", "run_agent"),
-            ("inbox", "core.inbox", "Inbox"),
-            ("messages", "session.log", "SessionLog"),
-            ("messages", "session.codec", "event_from_json"),
-            ("messages", "session.events", "SessionEvent"),
-            ("repair", "session.repair", "repair_session_log"),
-            ("storage", "session.storage", "JsonlSessionStore"),
-            ("model", "providers.base", "LanguageModel"),
-            ("model", "providers.scripted", "ScriptedModel"),
-            ("deepseek", "providers.deepseek", "DeepSeekModel"),
-            ("tools", "tools.registry", "ToolRegistry"),
-            ("workspace", "tools.workspace", "workspace_tools"),
-            ("hooks", "extensions.hooks", "Waterfall"),
-            ("cli", "interfaces.cli", "main"),
-            ("interaction", "interfaces.interaction", "create_agent"),
-            ("web", "interfaces.web", "WebSession"),
-        ]
-        self.assertIs(import_module("stone_agent").AgentLoop, AgentLoop)
-        for old, new, name in modules:
-            with self.subTest(name=name):
-                self.assertIs(
-                    getattr(import_module(f"stone_agent.{old}"), name),
-                    getattr(import_module(f"stone_agent.{new}"), name),
-                )
+    def test_current_entry_points(self):
+        from stone_agent.interfaces.cli import main
+        from stone_agent.interfaces.web import WebSession
+        from stone_agent.session.storage import JsonlSessionStore
+
+        self.assertEqual(AgentLoop.__module__, "stone_agent.core.loop")
+        self.assertEqual(run_agent.__module__, "stone_agent.core.runner")
+        self.assertEqual(main.__module__, "stone_agent.interfaces.cli")
+        self.assertEqual(WebSession.__module__, "stone_agent.interfaces.web.server")
+        self.assertEqual(JsonlSessionStore.__module__, "stone_agent.session.storage")
 
     def test_replay_does_not_load_runtime_providers_tools_or_ui(self):
         script = """

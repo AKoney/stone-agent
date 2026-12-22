@@ -5,8 +5,8 @@ from tempfile import TemporaryDirectory
 from threading import Event
 from unittest.mock import Mock, patch
 
+from stone_agent.core import AgentLoop
 from stone_agent.core.cancellation import Cancellation
-from stone_agent.core.loop import AgentLoop
 from stone_agent.interfaces.web import WebSession
 from stone_agent.messages import TextBlock, ToolCallBlock, UserMessage
 from stone_agent.providers import Finish, ScriptedModel, StreamChunk

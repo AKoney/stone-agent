@@ -7,15 +7,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass, replace
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import fcntl
 import json
 import os
 from pathlib import Path
 import re
-from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
 from stone_agent.session.codec import event_from_json, event_to_json
@@ -48,7 +47,7 @@ class SessionHeader:
     provider: str
     model: str
     created_at: str
-    format_version: int = SESSION_FORMAT_VERSION
+    format_version: int = field(default=SESSION_FORMAT_VERSION, init=False)
 
     def to_json(self) -> str:
         return json.dumps(
@@ -70,15 +69,15 @@ class SessionHeader:
         if not isinstance(raw, dict) or raw.get("kind") != "session/header":
             raise ValueError("会话文件缺少有效的 session/header 头")
         version = raw.get("format_version")
-        if type(version) is not int or version not in (1, SESSION_FORMAT_VERSION):
-            raise ValueError(f"不支持的会话格式版本: {version!r}")
+        if type(version) is not int or version != SESSION_FORMAT_VERSION:
+            raise ValueError(f"不支持的会话格式版本 {version!r}，当前只支持 v{SESSION_FORMAT_VERSION}")
         session_id = _validate_session_id(str(raw.get("session_id", "")))
         if expected_session_id is not None and session_id != expected_session_id:
             raise ValueError(f"会话归属不匹配：期望 {expected_session_id}，实际为 {session_id}")
         workspace = raw.get("workspace")
-        provider = raw.get("provider", "deepseek")
-        model = raw.get("model", "")
-        created_at = raw.get("created_at", "")
+        provider = raw.get("provider")
+        model = raw.get("model")
+        created_at = raw.get("created_at")
         if not isinstance(workspace, str) or not isinstance(provider, str) or not isinstance(model, str):
             raise ValueError("session/header 字段类型无效")
         if not isinstance(created_at, str):
@@ -89,7 +88,6 @@ class SessionHeader:
             provider=provider,
             model=model,
             created_at=created_at,
-            format_version=version,
         )
 
 
@@ -110,7 +108,7 @@ class SessionBusyError(BlockingIOError):
 
 
 class _JsonlWriter:
-    """锁文件与日志分离，升级时替换日志不会丢失锁。关闭时保留锁文件。"""
+    """写入期间独占会话锁，关闭时释放锁并保留锁文件。"""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -142,23 +140,6 @@ class _JsonlWriter:
                 os.fsync(fd)
         finally:
             os.close(fd)
-
-    def upgrade(self, header: SessionHeader) -> SessionHeader:
-        """完整校验旧日志后仅替换头部，保留 v1 事件原文。"""
-        upgraded = replace(header, format_version=SESSION_FORMAT_VERSION)
-        with NamedTemporaryFile(dir=self.path.parent, delete=False) as tmp:
-            temp_path = Path(tmp.name)
-            try:
-                with self.path.open("rb") as source:
-                    source.readline()
-                    tmp.write((upgraded.to_json() + "\n").encode("utf-8"))
-                    tmp.writelines(source)
-                tmp.flush()
-                os.fsync(tmp.fileno())
-                temp_path.replace(self.path)
-            finally:
-                temp_path.unlink(missing_ok=True)
-        return upgraded
 
 
 class JsonlSessionStore:
@@ -197,12 +178,6 @@ class JsonlSessionStore:
             writer.close()
             raise
 
-    def attach(self, session_id: str, session: SessionLog) -> Callable[[], None]:
-        """兼容旧调用方。create/open 已持有写锁，禁止绑定来自其他快照的日志。"""
-        if not session.writes_to(self.path_for(session_id)):
-            raise ValueError("请通过 create 或 open 获取当前会话的写入权限")
-        return session.close
-
     def _read(self, path: Path, writer: _JsonlWriter | None = None) -> tuple[SessionHeader, SessionLog]:
         number = 1
         with path.open("rb") as source:
@@ -226,23 +201,19 @@ class JsonlSessionStore:
                 raise ValueError(f"会话 {path.stem} 第 {number} 行无效：{error}") from error
 
     def snapshot(self, session_id: str) -> tuple[SessionHeader, SessionLog]:
-        """只查看已完整写入的行。不会获取写锁、升级或修复日志。"""
+        """只查看已完整写入的行。不会获取写锁或修复日志。"""
         header, session = self._read(self.path_for(session_id))
         session.close()
         return header, session
 
-    def open(self, session_id: str, *, repair: bool = True) -> tuple[SessionHeader, SessionLog]:
-        """默认独占续写直到 session.close()。repair=False 返回只读快照。"""
-        if not repair:
-            return self.snapshot(session_id)
+    def open(self, session_id: str) -> tuple[SessionHeader, SessionLog]:
+        """独占恢复并续写，直到 session.close() 释放写锁。"""
         path = self.path_for(session_id)
         if not path.is_file():
             raise FileNotFoundError(f"找不到会话: {session_id}")
         writer = _JsonlWriter(path)
         try:
             header, session = self._read(path, writer)
-            if header.format_version == 1:
-                header = writer.upgrade(header)
             repair_session_log(session)
             return header, session
         except BaseException:

@@ -2,7 +2,7 @@
 
 [中文首页](README.zh-CN.md) · [English](README.md) · [开发指南](DEVELOPMENT.md)
 
-**下一步聚焦长会话压缩。** 每一步都会估算输入，在发送前检查上下文预算，并记录模型返回的用量。接下来用固定的长会话验证压缩后是否保留任务目标、近期决定、工具调用和对应结果。
+**下一步聚焦工具权限。** 运行时已支持按预算压缩早期历史，保留原始会话和工具配对。下一阶段先让用户能预览、批准或拒绝一次文件变更，并在执行前核对目标文件是否发生变化。
 
 ## 建议的发展路线
 
@@ -24,7 +24,8 @@ flowchart TD
     style A fill:#d1fae5,stroke:#059669,color:#064e3b
     style B fill:#d1fae5,stroke:#059669,color:#064e3b
     style C fill:#d1fae5,stroke:#059669,color:#064e3b
-    style D fill:#fef3c7,stroke:#d97706,color:#78350f
+    style D fill:#d1fae5,stroke:#059669,color:#064e3b
+    style E fill:#fef3c7,stroke:#d97706,color:#78350f
 ```
 
 ## 我们还缺什么？
@@ -42,8 +43,8 @@ flowchart TD
 | [Checkpoint](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/session/session-checkpoint-policy/src/index.ts) · [Recovery](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/session/src/repair.ts) | 🟡 [中断恢复](src/stone_agent/session/repair.py)可归还输入并补齐未结束的工具结果 | 为有副作用的操作增加核对和检查点 |
 | [LLM](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/llm/README.zh.md) | 🟡 [模型接口](src/stone_agent/providers/base.py)、流式和非流式响应、错误 Hook 和[可取消的退避重试](src/stone_agent/policies/retry.py) | 更多模型适配器和专用分词器 |
 | [System Prompt](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/system-prompt/README.zh.md) | 🟡 固定系统指令 | 分段组装提示词，按工作区加载指令 |
-| [Context](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/context/README.zh.md) | 🟡 [请求构建](src/stone_agent/context/builder.py)、[输入计量](src/stone_agent/context/token_meter.py)和[预算检查](src/stone_agent/context/budget.py) | 按需引用文件、压缩长历史 |
-| [Compaction](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/compaction/README.zh.md) | ⚪ 待实现 | 压缩早期历史，裁剪过长的工具输出 |
+| [Context](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/context/README.zh.md) | 🟡 [请求构建](src/stone_agent/context/builder.py)、[输入计量](src/stone_agent/context/token_meter.py)和[预算检查](src/stone_agent/context/budget.py) | 按需引用文件、校准不同模型的估算误差 |
+| [Compaction](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/compaction/README.zh.md) | 🟡 [本地摘录与工具输出裁剪](src/stone_agent/context/compaction.py)，压缩后重新计量，[原始会话可回放](tests/test_compaction.py) | 跟踪跨轮目标变更，评估摘要的事实保留率 |
 | [Tools](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/tools/README.zh.md) | 🟡 [串行工具执行](src/stone_agent/tools/executor.py)与五个只读文件工具 | 统一参数校验、超时控制、只读并发和受控写入 |
 | [Permissions](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/interaction/README.zh.md) | 🟡 [工作区路径限制](src/stone_agent/policies/permission.py) | 按操作决定允许、拒绝或请求用户批准 |
 | [Shell](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/shell/README.zh.md) · [Sandbox](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/sandbox/README.zh.md) | ⚪ 待实现 | 隔离命令执行环境，限制进程可访问的资源 |

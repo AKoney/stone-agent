@@ -4,7 +4,7 @@
 - 区分尚未开始的工具调用（``TOOL_NOT_STARTED``）与已记录开始但结果未知的工具调用
   （``TOOL_OUTCOME_UNKNOWN``）；
 - 仅补齐日志尾部尚未闭合的步骤与轮次，不改动已经完成的步骤；
-- 输入提交前中断时退回未确认的领取。旧版部分提交需要人工核对。
+- 输入提交前中断时退回未确认的领取。
 """
 
 from __future__ import annotations
@@ -88,15 +88,7 @@ def open_turn_closers(events: Iterable[SessionEvent]) -> list[SessionEvent]:
         closers.append(SessionEvent(seq=next_seq, type=event_type, data=dict(data)))
         next_seq += 1
 
-    if inbox_state.legacy_partial:
-        # v1 的 Hook 可能合并或改写消息，不能仅凭已落盘的 ID 猜测剩余输入。
-        push(
-            "agent/inbox/settled",
-            claimed_ids=tuple(item.id for item in inbox_state.pending_claim),
-            outcome="review",
-            originals=[item.text for item in inbox_state.pending_claim],
-        )
-    elif inbox_state.pending_claim:
+    if inbox_state.pending_claim:
         queued = {item.id for item in (*inbox_state.next_turn, *inbox_state.next_step)}
         returning = tuple(item for item in inbox_state.pending_claim if item.id not in queued)
         if returning:
