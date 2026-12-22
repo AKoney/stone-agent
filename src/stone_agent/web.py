@@ -4,33 +4,41 @@ from __future__ import annotations
 
 import argparse
 import json
+from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
 from stone_agent.deepseek import MODELS
-from stone_agent.interaction import create_agent, transcript
+from stone_agent.interaction import create_persisted_agent, resume_persisted_agent, transcript
 from stone_agent.runner import run_agent
+from stone_agent.storage import JsonlSessionStore, SessionBusyError
 
 ASSETS = Path(__file__).with_name("web_assets")
 HOST = "127.0.0.1"
 
 
 class WebSession:
-    def __init__(self) -> None:
+    def __init__(self, session_dir: Path | None = None) -> None:
         self.lock = Lock()
+        self.store = JsonlSessionStore(session_dir)
         self.agent = None
+        self.session_id = ""
         self.workspace = ""
         self.model = MODELS[0]
 
     def status(self) -> dict:
         return {
             "configured": self.agent is not None,
+            "sessionId": self.session_id,
             "workspace": self.workspace,
             "model": self.model,
             "messages": transcript(self.agent.session.events) if self.agent else [],
         }
+
+    def list_sessions(self) -> dict:
+        return {"sessions": [asdict(item) for item in self.store.list_sessions()]}
 
     def configure(self, data: dict) -> dict:
         path = data.get("workspace")
@@ -45,9 +53,30 @@ class WebSession:
         workspace = Path(path.strip()).expanduser().resolve()
         if not workspace.is_dir():
             raise ValueError("找不到这个工作区目录，请检查路径。")
-        self.agent = create_agent(workspace, key.strip(), model)
-        self.workspace = str(workspace)
+        header, agent = create_persisted_agent(self.store, workspace, key.strip(), model)
+        self.disconnect()
+        self.agent = agent
+        self.session_id = header.session_id
+        self.workspace = header.workspace
         self.model = model
+        return self.status()
+
+    def resume(self, data: dict) -> dict:
+        session_id = data.get("sessionId")
+        key = data.get("apiKey")
+        model = data.get("model")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise ValueError("请选择要恢复的会话 ID。")
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("请输入 DeepSeek API Key。")
+        if model is not None and model not in MODELS:
+            raise ValueError("请选择支持的 DeepSeek 模型。")
+        header, agent = resume_persisted_agent(self.store, session_id.strip(), key.strip(), model=model)
+        self.disconnect()
+        self.agent = agent
+        self.session_id = header.session_id
+        self.workspace = header.workspace
+        self.model = agent.model.model
         return self.status()
 
     def chat(self, data: dict) -> dict:
@@ -56,21 +85,38 @@ class WebSession:
         message = data.get("message")
         if not isinstance(message, str) or not message.strip():
             raise ValueError("请输入消息。")
-        run_agent(self.agent, message.strip())
+        try:
+            run_agent(self.agent, message.strip())
+        finally:
+            if self.agent.session.closed:
+                self.disconnect()
         return self.status()
 
+    def cancel(self) -> dict:
+        agent = self.agent
+        cancelled = agent.cancel("user", keep_inbox=True) if agent is not None else False
+        return {"cancelled": cancelled}
+
     def disconnect(self) -> dict:
+        if self.agent is not None:
+            self.agent.session.close()
         self.agent = None
+        self.session_id = ""
         self.workspace = ""
         return self.status()
 
 
 class LocalServer(ThreadingHTTPServer):
-    def __init__(self, port: int) -> None:
-        self.session = WebSession()
+    def __init__(self, port: int, session_dir: Path | None = None) -> None:
+        self.session = WebSession(session_dir)
         super().__init__((HOST, port), Handler)
         self.authority = f"{HOST}:{self.server_port}"
         self.url = f"http://{self.authority}"
+
+    def server_close(self) -> None:
+        super().server_close()
+        with self.session.lock:
+            self.session.disconnect()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -108,6 +154,10 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.server.session.status()
             self._json(HTTPStatus.OK, data)
             return
+        if self.path == "/api/sessions":
+            data = self.server.session.list_sessions()
+            self._json(HTTPStatus.OK, data)
+            return
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/app.css": ("app.css", "text/css; charset=utf-8"),
@@ -125,7 +175,11 @@ class Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.FORBIDDEN, {"error": "请求必须来自本机 Agent 页面。"})
             return
         session = self.server.session
-        routes = {"/api/configure": session.configure, "/api/chat": session.chat}
+        if self.path == "/api/cancel":
+            result = session.cancel()
+            self._json(HTTPStatus.OK, result)
+            return
+        routes = {"/api/configure": session.configure, "/api/resume": session.resume, "/api/chat": session.chat}
         if self.path not in (*routes, "/api/disconnect"):
             self._json(HTTPStatus.NOT_FOUND, {"error": "操作不存在。"})
             return
@@ -143,10 +197,15 @@ class Handler(BaseHTTPRequestHandler):
         with session.lock:
             try:
                 result = session.disconnect() if self.path == "/api/disconnect" else routes[self.path](data)
-            except ValueError as error:
+            except (ValueError, FileNotFoundError) as error:
                 status, result = HTTPStatus.BAD_REQUEST, {"error": str(error)}
+            except SessionBusyError as error:
+                status, result = HTTPStatus.CONFLICT, {"error": str(error)}
             except OSError:
-                status, result = HTTPStatus.BAD_REQUEST, {"error": "无法访问这个工作区目录。"}
+                status, result = HTTPStatus.INTERNAL_SERVER_ERROR, {
+                    "error": "会话或工作区读写失败，请检查后重新打开会话。",
+                    **session.status(),
+                }
             except RuntimeError as error:
                 status, result = HTTPStatus.BAD_GATEWAY, {"error": str(error), **session.status()}
             else:

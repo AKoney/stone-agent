@@ -8,6 +8,9 @@ deepseek.config.*.json
 *.key
 *.pem
 
+# Local architecture and implementation plans
+/planning/
+
 # Local experiments, notes and conversation traces
 /tmp/
 /chat_demo/

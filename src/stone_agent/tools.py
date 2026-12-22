@@ -66,10 +66,30 @@ class ToolRegistry:
             for spec in self._tools.values()
         ]
 
-    def execute(self, calls: list[ToolCall], log: SessionLog, turn: int, step: int) -> ToolBatchResult:
+    def execute(
+        self,
+        calls: list[ToolCall],
+        log: SessionLog,
+        turn: int,
+        step: int,
+        *,
+        should_abort: Callable[[], bool] | None = None,
+    ) -> ToolBatchResult:
         concluded = False
         contexts: list[UserMessage] = []
         for call in calls:
+            if should_abort is not None and should_abort():
+                outcome = ToolOutcome(output="Error: tool execution aborted before dispatch", is_error=True)
+                log.append(
+                    "tool/result",
+                    turn=turn,
+                    step=step,
+                    call_id=call.id,
+                    name=call.name,
+                    output=outcome.output,
+                    is_error=True,
+                )
+                continue
             log.append("tool/call", turn=turn, step=step, call_id=call.id, name=call.name, arguments=call.arguments)
             spec = self._tools.get(call.name)
             if spec is None:

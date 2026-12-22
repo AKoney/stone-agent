@@ -7,7 +7,7 @@
         reject 或首次 enter 被改空 → 关闭轮次，不调用模型
         step/start
           agent/request → prepare_call
-          提交 system/message 与 user/message
+          提交 system/message 与 step/input-committed
           从日志冻结历史并流式调用模型
           有工具调用则走工具流水线
         step/end
@@ -113,19 +113,61 @@ class AgentLoop:
         tools: ToolRegistry,
         *,
         instructions: str = "你是一个编程助手。需要外部信息时调用工具，拿到结果后再回答。",
+        session: SessionLog | None = None,
+        max_steps_per_turn: int = 20,
+        max_retries: int = 3,
     ) -> None:
+        if max_steps_per_turn < 1:
+            raise ValueError("max_steps_per_turn must be >= 1")
+        if max_retries < 0:
+            raise ValueError("max_retries must be >= 0")
         self.model = model
         self.tools = tools
         self.instructions = instructions
-        self.session = SessionLog()
-        self.inbox = Inbox()
-        self.ids = IdFactory()
+        self.max_steps_per_turn = max_steps_per_turn
+        self.max_retries = max_retries
+        self.session = session if session is not None else SessionLog()
+        self.inbox = Inbox(self.session)
+        self.ids = IdFactory(self.session.max_id_serial)
         self.pre_step: Waterfall[PreStepPayload, PreStepDecision] = Waterfall()
         self.request_hook: Waterfall[RequestPayload, ModelSelection] = Waterfall()
         self.request_error: Waterfall[Finish, bool] = Waterfall()
         self.turn_stopping: Serial[TurnStoppingPayload] = Serial()
-        self._system_committed = False
-        self._next_turn = 0
+        self._system_committed = self.session.system_committed
+        self._next_turn = self.session.last_turn
+        self._active_phase: _Phase | None = None
+
+    @classmethod
+    def from_session(
+        cls,
+        model: LanguageModel,
+        tools: ToolRegistry,
+        session: SessionLog,
+        *,
+        instructions: str = "你是一个编程助手。需要外部信息时调用工具，拿到结果后再回答。",
+        max_steps_per_turn: int = 20,
+        max_retries: int = 3,
+    ) -> AgentLoop:
+        """从已有会话日志重建 AgentLoop（无需重新调用模型或工具）。"""
+        return cls(
+            model,
+            tools,
+            instructions=instructions,
+            session=session,
+            max_steps_per_turn=max_steps_per_turn,
+            max_retries=max_retries,
+        )
+
+    def cancel(self, reason: str = "user", *, keep_inbox: bool = False) -> bool:
+        """请求中止当前运行中的轮次；若当前空闲则返回 False。"""
+        if not keep_inbox:
+            self.inbox.clear()
+        phase = self._active_phase
+        if phase is None:
+            return False
+        phase.cancel.aborted = True
+        phase.cancel.reason = reason
+        return True
 
     def submit(self, text: str) -> UserMessage:
         message = UserMessage(id=self.ids.next("user"), text=text, source="user")
@@ -142,6 +184,7 @@ class AgentLoop:
         self._next_turn += 1
         phase = _Phase(turn=self._next_turn)
         self.session.append("turn/start", turn=phase.turn)
+        self._active_phase = phase
         # None 表示这一步的工具还欠一次模型请求，轮次不能关。
         turn_ends: TurnEnd | None = None
         target: InboxTarget = "next-turn"
@@ -149,21 +192,23 @@ class AgentLoop:
             while True:
                 phase.cancel.raise_if_aborted()
                 proposed_step = phase.step + 1
+                if proposed_step > self.max_steps_per_turn:
+                    turn_ends = TurnEnd("error", f"exceeded max steps per turn ({self.max_steps_per_turn})")
+                    return False
                 decision = self._pre_step(target, phase, proposed_step)
                 if isinstance(decision, PreStepDecision):
-                    self.inbox.settle_claim()
+                    self.inbox.settle_claim("rejected")
                     turn_ends = TurnEnd("blocked", decision.reason)
                     return False
                 # 工具后续步允许领取为空，因为工具结果已经在日志里。
                 if not decision.messages and (phase.step == 0 or turn_ends is not None):
-                    self.inbox.settle_claim()
+                    self.inbox.settle_claim("empty-enter")
                     if phase.step == 0:
                         turn_ends = TurnEnd("completed", "empty-enter")
                         return False
                     break
                 phase.step = proposed_step
                 self.session.append("step/start", turn=phase.turn, step=phase.step)
-                self.inbox.settle_claim()
                 try:
                     step_end = self._step(decision, phase)
                     if turn_ends is None or turn_ends.kind != "max-tokens":
@@ -174,7 +219,8 @@ class AgentLoop:
                         else:
                             turn_ends = TurnEnd("completed")
                 finally:
-                    self.session.append("step/end", turn=phase.turn, step=phase.step)
+                    if not self.session.closed:
+                        self.session.append("step/end", turn=phase.turn, step=phase.step)
                 phase.cancel.raise_if_aborted()
                 if turn_ends is not None and not self.inbox.next_step:
                     self.turn_stopping.dispatch(TurnStoppingPayload(turn=phase.turn, inbox=self.inbox))
@@ -186,14 +232,17 @@ class AgentLoop:
             self.inbox.return_claims()
             turn_ends = TurnEnd("aborted", error.reason)
             raise
-        except Exception as error:
-            self.inbox.return_claims()
+        except BaseException as error:
+            if not self.session.closed:
+                self.inbox.return_claims()
             turn_ends = TurnEnd("error", str(error))
             raise
         finally:
+            self._active_phase = None
             if turn_ends is None:
                 turn_ends = TurnEnd("error", "turn ended without a reason")
-            self.session.append("turn/end", turn=phase.turn, reason=turn_ends.kind, detail=turn_ends.detail)
+            if not self.session.closed:
+                self.session.append("turn/end", turn=phase.turn, reason=turn_ends.kind, detail=turn_ends.detail)
         return True
 
     def _pre_step(self, target: InboxTarget, phase: _Phase, step: int) -> EnteredStep | PreStepDecision:
@@ -235,6 +284,7 @@ class AgentLoop:
         if not isinstance(entered, EnteredStep):
             raise TypeError("step requires an enter decision")
         first_attempt = True
+        attempts = 0
         while True:
             phase.cancel.raise_if_aborted()
             prepared = self._prepare_request(entered.selection, phase)
@@ -245,13 +295,17 @@ class AgentLoop:
             request = self._freeze_request(entered, prepared)
             blocks, finish, reasoning_content = self._stream(prepared, request, phase)
             if finish.kind == "error":
+                attempts += 1
                 self.session.append(
                     "assistant/attempt",
                     turn=phase.turn,
                     step=phase.step,
                     detail=finish.detail,
                 )
-                retry = self.request_error.dispatch(finish, lambda: False)
+                retry = (
+                    attempts <= self.max_retries
+                    and self.request_error.dispatch(finish, lambda: False)
+                )
                 phase.cancel.raise_if_aborted()
                 if not retry:
                     raise RuntimeError(finish.detail or "model request failed")
@@ -273,7 +327,9 @@ class AgentLoop:
                 self.session,
                 phase.turn,
                 phase.step,
+                should_abort=lambda: phase.cancel.aborted,
             )
+            phase.cancel.raise_if_aborted()
             for context in batch.additional_contexts:
                 self.inbox.inject_next_step(context)
             if batch.concluded:
@@ -303,8 +359,13 @@ class AgentLoop:
             self._system_committed = True
         if not first_attempt:
             return
-        for message in entered.messages:
-            self.session.append("user/message", turn=phase.turn, step=phase.step, message=message)
+        self.session.append(
+            "step/input-committed",
+            turn=phase.turn,
+            step=phase.step,
+            claimed_ids=self.inbox.claimed_ids,
+            messages=entered.messages,
+        )
 
     def _freeze_request(self, entered: EnteredStep, prepared: PreparedLlmCall) -> LlmRequest:
         history = tuple(self.session.derive_messages())

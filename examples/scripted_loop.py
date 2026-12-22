@@ -55,9 +55,9 @@ def format_log(loop: AgentLoop) -> str:
                 else:
                     parts.append(f"tool {block.name} {block.arguments}")
             lines.append(f"{event.seq:02d}  assistant/message  {' | '.join(parts)}")
-        elif event.type == "user/message":
-            message = event.data["message"]
-            lines.append(f"{event.seq:02d}  user/message  [{message.source}] {message.text}")
+        elif event.input_messages:
+            for message in event.input_messages:
+                lines.append(f"{event.seq:02d}  {event.type}  [{message.source}] {message.text}")
         elif event.type == "system/message":
             lines.append(f"{event.seq:02d}  system/message  {event.data['message'].text}")
         elif event.type == "tool/result":

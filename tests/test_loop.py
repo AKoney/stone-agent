@@ -24,7 +24,8 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(agent.session.events, [])
         events = run_agent(agent, "问题")
         agent.run()
-        self.assertEqual(events[0].data["turn"], 1)
+        turn_starts = [event for event in events if event.type == "turn/start"]
+        self.assertEqual(turn_starts[0].data["turn"], 1)
         self.assertEqual(agent.session.events, events)
 
     def test_skipped_first_step_consumes_only_the_claimed_input(self):
@@ -104,8 +105,10 @@ class LoopTests(unittest.TestCase):
         second = run_agent(agent, "下一轮问题")
         steps = [(e.data["turn"], e.data["step"]) for e in first + second if e.type == "step/start"]
         self.assertEqual(steps, [(1, 1), (1, 2), (2, 1)])
-        self.assertTrue(any(e.data.get("message") == extra for e in first))
-        self.assertEqual(second[0].type, "turn/start")
+        self.assertTrue(any(extra in e.input_messages for e in first))
+        turn_starts = [e for e in second if e.type == "turn/start"]
+        self.assertEqual(len(turn_starts), 1)
+        self.assertEqual(turn_starts[0].data["turn"], 2)
         self.assertEqual(agent.session.events, first + second)
 
     def test_pre_step_exception_returns_unsettled_input(self):
@@ -119,4 +122,5 @@ class LoopTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "before step/start"):
             agent.run()
         self.assertEqual(agent.inbox.next_turn, [question])
-        self.assertEqual([event.type for event in agent.session.events], ["turn/start", "turn/end"])
+        non_inbox = [event.type for event in agent.session.events if event.type != "agent/inbox/spliced"]
+        self.assertEqual(non_inbox, ["turn/start", "turn/end"])

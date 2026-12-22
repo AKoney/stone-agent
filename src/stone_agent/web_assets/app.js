@@ -37,7 +37,7 @@ function appendMessage(role, text) {
   item.dataset.role = role;
   const author = document.createElement("p");
   author.className = "message-author";
-  author.textContent = role === "user" ? "你" : "Agent";
+  author.textContent = role === "system" ? "系统" : role === "user" ? "你" : "Agent";
   const content = document.createElement("p");
   content.className = "message-content";
   content.textContent = text;
