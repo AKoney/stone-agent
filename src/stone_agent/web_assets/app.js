@@ -57,6 +57,9 @@ function renderStatus(state, fillForm = false) {
   const path = element("active-workspace");
   path.textContent = configured ? state.workspace : "";
   path.hidden = !configured;
+  const summary = element("context-summary");
+  summary.textContent = state.contextSummary || "";
+  summary.hidden = !summary.textContent;
   if (fillForm) {
     workspace.value = state.workspace;
     model.value = state.model;

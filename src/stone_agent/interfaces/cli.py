@@ -3,22 +3,26 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 import warnings
 from getpass import GetPassWarning, getpass
 from pathlib import Path
 
-from stone_agent.config import load_deepseek_config
+from stone_agent.config import agent_options
+from stone_agent.context.budget import ContextBudgetExceeded
 from stone_agent.core.cancellation import Cancellation
 from stone_agent.core.runner import run_agent
-from stone_agent.interfaces.interaction import create_persisted_agent, resume_persisted_agent, transcript
+from stone_agent.interfaces.interaction import (
+    context_summary,
+    create_persisted_agent,
+    resume_persisted_agent,
+    transcript,
+)
 from stone_agent.providers.deepseek import MODELS
 from stone_agent.session.storage import JsonlSessionStore
 
 
-def _resolve_api_key(configured_key: str, *, interactive: bool, parser: argparse.ArgumentParser) -> str:
-    api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip() or configured_key
+def _resolve_api_key(api_key: str, *, interactive: bool, parser: argparse.ArgumentParser) -> str:
     if not api_key and interactive:
         with warnings.catch_warnings():
             warnings.simplefilter("error", GetPassWarning)
@@ -32,6 +36,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="在选定的工作区运行 StoneAgent（DeepSeek）")
     parser.add_argument("--workspace", type=Path, help="工作区目录，省略时在终端询问")
     parser.add_argument("--config", type=Path, help="从 JSON 文件读取 DeepSeek 请求选项")
+    parser.add_argument("--show-usage", action="store_true", help="在标准错误输出中显示最近一步的 Token 用量")
     parser.add_argument("--model", choices=MODELS, help="覆盖配置中的模型，默认使用 deepseek-flash")
     parser.add_argument("--base-url", help="覆盖 OpenAI 兼容 API 基址")
     parser.add_argument("--session-dir", type=Path, help="会话 JSONL 存储目录，默认 ~/.stone-agent/sessions")
@@ -48,7 +53,7 @@ def main() -> int:
         return 0
 
     try:
-        options = load_deepseek_config(args.config) if args.config is not None else {}
+        options = agent_options(args.config)
         if args.model is not None:
             options["model"] = args.model
         if args.base_url is not None:
@@ -78,6 +83,8 @@ def main() -> int:
         return 130
 
     try:
+        if agent.context_budget is None and getattr(agent.model, "context_budget", None) is None:
+            print("模型窗口未知，仅估算输入。请在配置文件中设置 context_budget。", file=sys.stderr)
         if interactive:
             print(f"会话：{header.session_id}\n工作区：{workspace}\n模型：{agent.model.model}\n输入 /exit 退出。")
         if args.resume:
@@ -113,11 +120,19 @@ def main() -> int:
                 if not interactive:
                     return 130
                 continue
+            except ContextBudgetExceeded as error:
+                print(error, file=sys.stderr)
+                print(f"调整配置后可用 --resume {header.session_id} 恢复会话。", file=sys.stderr)
+                if agent.inbox.has_pending:
+                    print("输入已保留，恢复后用 /continue 继续。", file=sys.stderr)
+                return 1
             except RuntimeError as error:
                 print(f"请求失败：{error}", file=sys.stderr)
                 if not interactive or agent.session.closed:
                     return 1
                 continue
+            if args.show_usage and (summary := context_summary(events)):
+                print(summary, file=sys.stderr)
             for message in transcript(events):
                 if message["role"] == "assistant":
                     print(message["text"])

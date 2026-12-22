@@ -16,12 +16,16 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
-from stone_agent.messages import AssistantMessage, SystemMessage, TextBlock, ToolCallBlock, UserMessage
+from stone_agent.context.budget import ContextBudget
+from stone_agent.messages import TextBlock, ToolCallBlock
 from stone_agent.policies.retry import http_error_kind
-from stone_agent.providers.base import ErrorKind, Finish, LlmRequest, PreparedLlmCall, StreamChunk
+from stone_agent.providers.base import ErrorKind, Finish, LlmRequest, PreparedLlmCall, StreamChunk, TokenUsage
+from stone_agent.providers.chat import chat_input, chat_messages as _api_messages
 
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 MODELS = ("deepseek-flash", "deepseek-v4-pro")
+# 官方模型的窗口见 https://api-docs.deepseek.com/quick_start/pricing
+DEFAULT_CONTEXT_BUDGET = ContextBudget(window=1_000_000, reserved_output=32_768, safety_margin=4_096)
 
 
 def _retry_after(value: str | None) -> float | None:
@@ -73,39 +77,18 @@ class _PendingToolCall:
         return ToolCallBlock(self.id, self.name, arguments)
 
 
-def _api_messages(request: LlmRequest) -> list[dict]:
-    messages = []
-    for item in request.messages:
-        if isinstance(item, (SystemMessage, UserMessage)):
-            role = "system" if isinstance(item, SystemMessage) else "user"
-            messages.append({"role": role, "content": item.text})
-        elif isinstance(item, AssistantMessage):
-            text = "".join(block.text for block in item.content if isinstance(block, TextBlock))
-            tool_calls = [
-                {
-                    "id": block.id,
-                    "type": "function",
-                    "function": {
-                        "name": block.name,
-                        "arguments": json.dumps(block.arguments, ensure_ascii=False),
-                    },
-                }
-                for block in item.content if isinstance(block, ToolCallBlock)
-            ]
-            message = {"role": "assistant", "content": text or (None if tool_calls else "")}
-            if tool_calls:
-                message["tool_calls"] = tool_calls
-            if item.reasoning_content is not None:
-                message["reasoning_content"] = item.reasoning_content
-            messages.append(message)
-        else:
-            call_id, _, output = item
-            messages.append({"role": "tool", "tool_call_id": call_id, "content": output})
-    return messages
+def _usage(raw: object) -> TokenUsage | None:
+    if not isinstance(raw, dict):
+        return None
+    prompt, completion = raw.get("prompt_tokens"), raw.get("completion_tokens")
+    if any(type(value) is not int or value < 0 for value in (prompt, completion)):
+        return None
+    return TokenUsage(prompt, completion)
 
 
 def _response_chunks(lines: Iterator[bytes]) -> Iterator[StreamChunk]:
     pending_calls: dict[int, _PendingToolCall] = {}
+    usage = None
     reason = None
     complete = False
     for line in lines:
@@ -118,6 +101,7 @@ def _response_chunks(lines: Iterator[bytes]) -> Iterator[StreamChunk]:
         event = json.loads(data)
         if event.get("error"):
             raise ValueError("DeepSeek 返回了流式错误")
+        usage = _usage(event.get("usage")) or usage
         for choice in event.get("choices", []):
             delta = choice.get("delta") or {}
             if text := delta.get("content"):
@@ -140,12 +124,14 @@ def _response_chunks(lines: Iterator[bytes]) -> Iterator[StreamChunk]:
         raise ConnectionError("DeepSeek 响应在结束前中断")
     if reason is None:
         raise ValueError("DeepSeek 响应在结束前中断")
-    yield from _finish_chunks(reason, pending_calls)
+    yield from _finish_chunks(reason, pending_calls, usage)
 
 
-def _finish_chunks(reason: str, calls: dict[int, _PendingToolCall]) -> Iterator[StreamChunk]:
+def _finish_chunks(
+    reason: str, calls: dict[int, _PendingToolCall], usage: TokenUsage | None = None,
+) -> Iterator[StreamChunk]:
     if reason == "length":
-        yield StreamChunk(finish=Finish("max-tokens"))
+        yield StreamChunk(finish=Finish("max-tokens"), usage=usage)
         return
     if reason not in ("stop", "tool_calls"):
         raise ValueError(f"DeepSeek 提前结束响应（{reason}）")
@@ -153,7 +139,7 @@ def _finish_chunks(reason: str, calls: dict[int, _PendingToolCall]) -> Iterator[
         raise ValueError("DeepSeek 未返回工具调用内容")
     for index in sorted(calls):
         yield StreamChunk(block=calls[index].to_block())
-    yield StreamChunk(finish=Finish("stop"))
+    yield StreamChunk(finish=Finish("stop"), usage=usage)
 
 
 def _completion_chunks(response: dict) -> Iterator[StreamChunk]:
@@ -170,7 +156,7 @@ def _completion_chunks(response: dict) -> Iterator[StreamChunk]:
     for index, call in enumerate((message.get("tool_calls") or []) if reason in ("stop", "tool_calls") else ()):
         function = call["function"]
         calls[index] = _PendingToolCall(call["id"], function["name"], [function["arguments"]])
-    yield from _finish_chunks(reason, calls)
+    yield from _finish_chunks(reason, calls, _usage(response.get("usage")))
 
 
 class DeepSeekModel(PreparedLlmCall):
@@ -185,6 +171,8 @@ class DeepSeekModel(PreparedLlmCall):
         stream: bool = True,
     ) -> None:
         super().__init__(provider="deepseek", model=model)
+        if base_url.rstrip("/") == DEFAULT_BASE_URL and model in MODELS:
+            self.context_budget = DEFAULT_CONTEXT_BUDGET
         if not api_key or not api_key.isascii() or not api_key.isprintable() or " " in api_key:
             raise ValueError("API Key 必须是非空且不含空白的字符串")
         parsed = urlsplit(base_url)
@@ -209,14 +197,14 @@ class DeepSeekModel(PreparedLlmCall):
     def stream(self, request: LlmRequest) -> Iterator[StreamChunk]:
         payload = {
             "model": request.model,
-            "messages": _api_messages(request),
+            **chat_input(request),
             "stream": self._stream_response,
             "thinking": {"type": "enabled" if self._thinking else "disabled"},
         }
         if self._thinking and self._reasoning_effort is not None:
             payload["reasoning_effort"] = self._reasoning_effort
-        if request.tools:
-            payload["tools"] = [{"type": "function", "function": tool} for tool in request.tools]
+        if request.max_output_tokens is not None:
+            payload["max_tokens"] = request.max_output_tokens
         http_request = Request(
             self._endpoint,
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),

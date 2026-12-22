@@ -11,9 +11,16 @@ from importlib.resources import files
 from pathlib import Path
 from threading import Lock
 
+from stone_agent.config import parse_context_budget
+from stone_agent.context.budget import ContextBudgetExceeded
 from stone_agent.core.cancellation import Cancellation
 from stone_agent.core.runner import run_agent
-from stone_agent.interfaces.interaction import create_persisted_agent, resume_persisted_agent, transcript
+from stone_agent.interfaces.interaction import (
+    context_summary,
+    create_persisted_agent,
+    resume_persisted_agent,
+    transcript,
+)
 from stone_agent.providers.deepseek import MODELS
 from stone_agent.session.storage import JsonlSessionStore, SessionBusyError
 
@@ -38,6 +45,7 @@ class WebSession:
             "sessionId": self.session_id,
             "workspace": self.workspace,
             "model": self.model,
+            "contextSummary": context_summary(self.agent.session.events) if self.agent else "",
             "messages": transcript(self.agent.session.events) if self.agent else [],
         }
 
@@ -57,7 +65,8 @@ class WebSession:
         workspace = Path(path.strip()).expanduser().resolve()
         if not workspace.is_dir():
             raise ValueError("找不到这个工作区目录，请检查路径。")
-        header, agent = create_persisted_agent(self.store, workspace, key.strip(), model)
+        budget = parse_context_budget(data["contextBudget"]) if "contextBudget" in data else None
+        header, agent = create_persisted_agent(self.store, workspace, key.strip(), model, context_budget=budget)
         self.disconnect()
         self.agent = agent
         self.session_id = header.session_id
@@ -75,7 +84,10 @@ class WebSession:
             raise ValueError("请输入 DeepSeek API Key。")
         if model is not None and model not in MODELS:
             raise ValueError("请选择支持的 DeepSeek 模型。")
-        header, agent = resume_persisted_agent(self.store, session_id.strip(), key.strip(), model=model)
+        budget = parse_context_budget(data["contextBudget"]) if "contextBudget" in data else None
+        header, agent = resume_persisted_agent(
+            self.store, session_id.strip(), key.strip(), model=model, context_budget=budget,
+        )
         self.disconnect()
         self.agent = agent
         self.session_id = header.session_id
@@ -230,6 +242,8 @@ class Handler(BaseHTTPRequestHandler):
                     "error": "会话或工作区读写失败，请检查后重新打开会话。",
                     **session.status(),
                 }
+            except ContextBudgetExceeded as error:
+                status, result = HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(error), **session.status()}
             except RuntimeError as error:
                 status, result = HTTPStatus.BAD_GATEWAY, {"error": str(error), **session.status()}
             else:

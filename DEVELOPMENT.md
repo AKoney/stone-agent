@@ -15,19 +15,45 @@ source .venv/bin/activate
 
 ```bash
 python -m pip install -e .
-python -m examples.run_agent
+stone-agent --help
 python -m unittest discover -s tests -v
 ```
 
 没有安装构建工具时，也可以直接在仓库根目录运行 `PYTHONPATH=src python3 -m unittest discover -s tests -v`。测试使用标准库和预设响应，不需要 API Key。
+
+## 快速上手
+
+安装后用 `stone-agent` 启动交互式命令行，也可以运行 `python -m stone_agent`。下面的命令把可读取范围限定为仓库里的 `src` 目录。若未设置密钥，终端会提示输入并隐藏内容。
+
+```bash
+stone-agent --workspace ./src --show-usage
+```
+
+要在 Python 中接入，参考根目录的 [quickstart.py](quickstart.py)。脚本调用 `create_agent` 绑定模型和只读工具，再由 `run_agent` 处理一个问题。它使用内存会话，回答写到标准输出，最近一步的 Token 用量写到标准错误。
+
+在 macOS 的 zsh 中可以这样设置当前终端的密钥并运行脚本。已设置 `DEEPSEEK_API_KEY` 时跳过前两行。
+
+```zsh
+read -rs "DEEPSEEK_API_KEY?API Key: "
+export DEEPSEEK_API_KEY
+python quickstart.py --workspace ./src "请概括这个包的目录结构"
+```
+
+省略问题时，脚本从终端或管道读取输入。要自定义 API 地址、模型、思考模式或上下文预算，复制[配置模板](deepseek.config.example.json)到本地 `deepseek.config.json`，修改后显式传入路径。已有本地配置时可直接使用。
+
+```bash
+python quickstart.py --config deepseek.config.json --workspace ./src "模型请求在哪里构建？"
+stone-agent --config deepseek.config.json --workspace ./src --show-usage
+```
+
+环境变量优先于文件中的 `api_key`。只使用可信的配置和 API 地址。模型可以通过工具读取工作区文件，工具结果会发送到模型服务。请选择不包含私钥、凭据和私密数据的目录。命令行和 `./execute` 启动的本地网页会将会话保存到 `~/.stone-agent/sessions`。
 
 ## 文件放在哪里
 
 | 目录 | 用途 |
 | --- | --- |
 | [src/stone_agent/](src/stone_agent/) | 可安装的运行时代码、命令行与网页资源 |
-| [examples/](examples/) | 通用对话模板和可独立运行的离线示例 |
-| [chapters/](chapters/) | 每章回答一个问题，链接对应代码和验证方法 |
+| [quickstart.py](quickstart.py) | 最小接入示例，接受 API 配置、输入和工作区 |
 | [tests/](tests/) | 验证消息顺序、工具结果和运行边界的回归测试 |
 | `tmp/` | 本地实验、临时测试、讲义和运行记录，按需创建，Git 忽略 |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | 第三方材料的来源与许可原文 |
@@ -41,14 +67,14 @@ python -m unittest discover -s tests -v
 | `core` | 轮次、步骤、输入领取、生命周期与取消 | [循环](src/stone_agent/core/loop.py) · [生命周期](src/stone_agent/core/lifecycle.py) |
 | `session` | 事件编解码、历史与队列投影、JSONL 存储和恢复 | [日志](src/stone_agent/session/log.py) · [投影](src/stone_agent/session/projection.py) · [恢复](src/stone_agent/session/repair.py) |
 | `providers` | 统一请求和流式响应，提供离线脚本模型和 DeepSeek 适配器 | [协议](src/stone_agent/providers/base.py) · [离线模型](src/stone_agent/providers/scripted.py) |
-| `context` | 组装指令、工具定义、运行环境与历史快照 | [请求构建](src/stone_agent/context/builder.py) |
+| `context` | 构建请求、估算输入、检查上下文预算 | [请求构建](src/stone_agent/context/builder.py) · [计量](src/stone_agent/context/token_meter.py) · [预算](src/stone_agent/context/budget.py) |
 | `tools` | 工具定义、注册、串行调度与只读工作区工具 | [注册表](src/stone_agent/tools/registry.py) · [执行器](src/stone_agent/tools/executor.py) |
 | `policies` | 步数上限、重复调用检测、错误分类、退避重试和工作区路径限制 | [执行限制](src/stone_agent/policies/guard.py) · [重试](src/stone_agent/policies/retry.py) · [路径](src/stone_agent/policies/permission.py) |
 | `sandbox` | 定义受限命令的输入、结果和执行器协议 | [执行接口](src/stone_agent/sandbox/executor.py) |
 | `extensions` | 串行与瀑布式 Hook | [Hook](src/stone_agent/extensions/hooks.py) |
 | `interfaces` | 创建 Agent、恢复会话、展示对话与维护入口生命周期 | [共享装配](src/stone_agent/interfaces/interaction.py) · [CLI](src/stone_agent/interfaces/cli.py) · [Web](src/stone_agent/interfaces/web/server.py) |
 
-**预留能力**　OpenAI 适配器、Skills 和 MCP 目前只保留模块位置。Token 计量、上下文压缩和沙箱执行只定义了接口。默认工作区仍只提供读取与搜索，不会执行 Shell 命令。
+**预留能力**　OpenAI 适配器、Skills 和 MCP 目前只保留模块位置。上下文压缩和沙箱执行只定义了接口。默认工作区仍只提供读取与搜索，不会执行 Shell 命令。
 
 ### 导入与依赖
 
@@ -71,6 +97,22 @@ assert restored.derive_messages() == agent.session.derive_messages()
 ```
 
 接入新模型时实现 `LanguageModel`，在入口选择适配器。循环只使用统一协议。修改事件格式时同时检查编解码、投影、旧日志和中断恢复。单独导入 `stone_agent.session` 可以离线回放，无需初始化模型、工具或界面。
+
+## Token 计量和上下文预算
+
+**可用输入 = 窗口容量 − 预留输出 − 安全余量。** [官方 DeepSeek 模型](https://api-docs.deepseek.com/quick_start/pricing)按 1,000,000 token 窗口计算。StoneAgent 默认预留 32,768 给输出，另留 4,096 作为估算余量，可用输入为 963,136。适配器会把预留输出作为请求的 `max_tokens`。自定义地址或未知模型没有默认窗口，未配置时只计量。
+
+| 配置项 | 约束 |
+| --- | --- |
+| `context_budget.window` | 正整数，按实际模型窗口填写 |
+| `context_budget.reserved_output` | 正整数，不能超过服务支持的输出上限 |
+| `context_budget.safety_margin` | 非负整数，省略时为 0。扣除两项预留后至少要有 1 个输入 token |
+
+每个 Step 在提交输入前记录一次 `context/estimate`。默认计量器把指令、工具定义和全部可见消息编码为紧凑 JSON，按每 3 个 UTF-8 字节约 1 token 向上取整。它会计入工具调用、参数、返回值和回传的推理内容。模型分词方式各异，估算可能偏高或偏低。服务端返回的[用量](https://api-docs.deepseek.com/quick_start/token_usage)单独记为 `context/usage`，按请求尝试标记。缺少用量的响应无法用于精确计费统计。
+
+输入等于上限时允许发送，超限时抛出 `ContextBudgetExceeded`，不调用模型、不重试、不自动截断历史。未提交的输入退回队列。命令行可用 `stone-agent --list-sessions` 找到会话，调整配置后用 `stone-agent --resume SESSION_ID --config deepseek.config.json` 恢复，有待处理输入时使用 `/continue`。如果已提交的历史本身过长，需使用更大窗口的模型或新建会话。
+
+Python 调用方可将 `context_budget=ContextBudget(window=8192, reserved_output=1024, safety_margin=256)` 交给 `AgentLoop` 或 `AgentLoop.from_session`。从 `stone_agent.context.budget` 导入 `ContextBudget`。需要特定模型的分词器时，通过 `token_meter=` 注入实现 `count_input(request)` 的对象。见[预算边界测试](tests/test_context.py)。
 
 ## 执行策略
 
@@ -109,6 +151,6 @@ assert events[-1].data["reason"] == "completed"
 ## 提交前检查
 
 - 运行测试和受影响的示例。修改网页时，用 `./execute` 启动本地服务并检查页面。
-- 用户可见行为改变时，更新对应章节。新增章节时，检查前后章导航。
+- 用户可见行为改变时，核对快速上手脚本、配置模板和开发指南。
 - 说明改动解决的问题、如何复现和验证。真实模型输出可能变化，优先断言角色、事件顺序和调用 ID。
 - 使用 `git diff --check` 检查格式，并用 `git status --short` 确认不包含私有配置、密钥或原始对话。

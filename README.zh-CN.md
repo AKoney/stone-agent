@@ -7,7 +7,7 @@
 <p align="center"><em>每一步，都多懂一点。</em></p>
 
 <p align="center">
-  <a href="README.md" lang="en">English</a> · <strong>简体中文</strong>
+  <a href="README.md" lang="en">English</a> · <strong>简体中文</strong> · <a href="DEVELOPMENT.md#快速上手">快速上手</a>
 </p>
 
 ## 项目愿景

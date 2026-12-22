@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
+from stone_agent.context.budget import ContextBudget
 from stone_agent.messages import ContentBlock, HistoryItem
 
 FinishKind = Literal["stop", "error", "max-tokens"]
@@ -25,10 +26,17 @@ class Finish:
 
 
 @dataclass(frozen=True)
+class TokenUsage:
+    input_tokens: int
+    output_tokens: int
+
+
+@dataclass(frozen=True)
 class StreamChunk:
     block: ContentBlock | None = None
     finish: Finish | None = None
     reasoning_content: str | None = field(default=None, repr=False)
+    usage: TokenUsage | None = None
 
 
 @dataclass(frozen=True)
@@ -38,12 +46,14 @@ class LlmRequest:
     system: str
     tools: tuple[dict[str, Any], ...]
     messages: tuple[HistoryItem, ...]
+    max_output_tokens: int | None = None
 
 
 @dataclass
 class PreparedLlmCall:
     provider: str
     model: str
+    context_budget: ContextBudget | None = field(default=None, kw_only=True)
 
     def stream(self, request: LlmRequest) -> Iterator[StreamChunk]:
         raise NotImplementedError

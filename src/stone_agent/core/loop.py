@@ -7,8 +7,8 @@
         reject 或首次 enter 被改空 → 关闭轮次，不调用模型
         step/start
           agent/request → prepare_call
-          提交 system/message 与 step/input-committed
-          从日志冻结历史并流式调用模型
+          冻结候选请求并检查上下文预算
+          提交 system/message 与 step/input-committed，再流式调用模型
           有工具调用则走工具流水线
         step/end
         工具还欠一次请求，或 next-step 有新输入 → 再开一步
@@ -21,8 +21,10 @@ from __future__ import annotations
 
 from threading import Lock
 
+from stone_agent.context.budget import ContextBudget, ContextBudgetExceeded
 from stone_agent.context.builder import assemble_prompt, freeze_request
 from stone_agent.context.system_prompt import DEFAULT_INSTRUCTIONS
+from stone_agent.context.token_meter import EstimatedTokenMeter, TokenMeter
 from stone_agent.core.cancellation import Cancellation
 from stone_agent.core.inbox import Inbox, InboxTarget
 from stone_agent.core.lifecycle import (
@@ -66,6 +68,8 @@ class AgentLoop:
         *,
         instructions: str = DEFAULT_INSTRUCTIONS,
         session: SessionLog | None = None,
+        context_budget: ContextBudget | None = None,
+        token_meter: TokenMeter | None = None,
         max_steps_per_turn: int = DEFAULT_MAX_STEPS_PER_TURN,
         max_retries: int = DEFAULT_MAX_RETRIES,
         retry_policy: RetryPolicy | None = None,
@@ -75,6 +79,8 @@ class AgentLoop:
         self.model = model
         self.tools = tools
         self.instructions = instructions
+        self.context_budget = context_budget
+        self.token_meter = token_meter if token_meter is not None else EstimatedTokenMeter()
         self.max_steps_per_turn = max_steps_per_turn
         self.max_retries = max_retries
         self.retry_policy = retry_policy or RetryPolicy()
@@ -99,6 +105,8 @@ class AgentLoop:
         session: SessionLog,
         *,
         instructions: str = DEFAULT_INSTRUCTIONS,
+        context_budget: ContextBudget | None = None,
+        token_meter: TokenMeter | None = None,
         max_steps_per_turn: int = DEFAULT_MAX_STEPS_PER_TURN,
         max_retries: int = DEFAULT_MAX_RETRIES,
         retry_policy: RetryPolicy | None = None,
@@ -110,6 +118,8 @@ class AgentLoop:
             tools,
             instructions=instructions,
             session=session,
+            context_budget=context_budget,
+            token_meter=token_meter,
             max_steps_per_turn=max_steps_per_turn,
             max_retries=max_retries,
             retry_policy=retry_policy,
@@ -262,19 +272,17 @@ class AgentLoop:
     def _step(self, entered: EnteredStep, phase: TurnPhase) -> StepEnd | None:
         if not isinstance(entered, EnteredStep):
             raise TypeError("step requires an enter decision")
-        first_attempt = True
+        request = None
         failures = 0
         while True:
             phase.cancel.raise_if_aborted()
             prepared = self._prepare_request(entered.selection, phase)
-            # prepare 成功之后才提交模型可见输入。这里取消则两边都不写。
             phase.cancel.raise_if_aborted()
-            self._admit_input(entered, phase, first_attempt)
-            first_attempt = False
-            request = freeze_request(entered.prompt, prepared, self.session.derive_messages())
+            if request is None:
+                request = self._admit_input(entered, prepared, phase)
             phase.cancel.raise_if_aborted()
             try:
-                blocks, finish, reasoning_content = self._stream(prepared, request, phase)
+                blocks, finish, reasoning_content = self._stream(prepared, request, phase, failures + 1)
             except (TimeoutError, ConnectionError) as error:
                 kind = "timeout" if isinstance(error, TimeoutError) else "connection"
                 finish = Finish("error", "模型请求超时或连接中断", error_kind=kind)
@@ -347,19 +355,43 @@ class AgentLoop:
         if (chosen.provider, chosen.model) != (selection.provider, selection.model):
             raise RuntimeError("agent/request 不能在步骤准备之后改提供方或模型")
         phase.cancel.raise_if_aborted()
-        return self.model.prepare()
+        prepared = self.model.prepare()
+        if (prepared.provider, prepared.model) != (chosen.provider, chosen.model):
+            raise RuntimeError("模型适配器与已选模型不一致")
+        return prepared
 
-    def _admit_input(self, entered: EnteredStep, phase: TurnPhase, first_attempt: bool) -> None:
+    def _admit_input(
+        self, entered: EnteredStep, prepared: PreparedLlmCall, phase: TurnPhase,
+    ) -> LlmRequest:
+        # 只在候选历史中追加本步输入。超限或取消时仍可退回领取的消息。
+        history = self.session.derive_messages()
+        system = None
         if not self._system_committed:
-            self.session.append(
-                "system/message",
-                turn=phase.turn,
-                step=phase.step,
-                message=SystemMessage(entered.prompt.instructions),
-            )
+            system = SystemMessage(entered.prompt.instructions)
+            history.append(system)
+        history.extend(entered.messages)
+        budget = self.context_budget or getattr(prepared, "context_budget", None)
+        request = freeze_request(
+            entered.prompt, prepared, history, max_output_tokens=budget.reserved_output if budget else None,
+        )
+        estimated = self.token_meter.count_input(request)
+        if type(estimated) is not int or estimated < 0:
+            raise ValueError("TokenMeter.count_input 必须返回非负整数")
+        phase.cancel.raise_if_aborted()
+        exceeded = budget is not None and estimated > budget.input_limit
+        self.session.append(
+            "context/estimate", turn=phase.turn, step=phase.step,
+            provider=request.provider, model=request.model, input_tokens=estimated,
+            window=budget.window if budget else None, reserved_output=request.max_output_tokens,
+            safety_margin=budget.safety_margin if budget else None,
+            input_limit=budget.input_limit if budget else None, exceeded=exceeded,
+        )
+        phase.cancel.raise_if_aborted()
+        if exceeded and budget is not None:
+            raise ContextBudgetExceeded(estimated, budget)
+        if system is not None:
+            self.session.append("system/message", turn=phase.turn, step=phase.step, message=system)
             self._system_committed = True
-        if not first_attempt:
-            return
         phase.cancel.raise_if_aborted()
         self.session.append(
             "step/input-committed",
@@ -368,16 +400,19 @@ class AgentLoop:
             claimed_ids=self.inbox.claimed_ids,
             messages=entered.messages,
         )
+        return request
 
     def _stream(
         self,
         prepared: PreparedLlmCall,
         request: LlmRequest,
         phase: TurnPhase,
+        attempt: int,
     ) -> tuple[list[ContentBlock], Finish, str | None]:
         blocks: list[ContentBlock] = []
         reasoning_parts: list[str] = []
         finish = Finish("stop")
+        usage = None
         for chunk in prepared.stream(request):
             phase.cancel.raise_if_aborted()
             if chunk.block is not None:
@@ -386,4 +421,12 @@ class AgentLoop:
                 reasoning_parts.append(chunk.reasoning_content)
             if chunk.finish is not None:
                 finish = chunk.finish
+            if chunk.usage is not None:
+                usage = chunk.usage
+        if usage is not None:
+            self.session.append(
+                "context/usage", turn=phase.turn, step=phase.step, attempt=attempt,
+                provider=request.provider, model=request.model,
+                input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
+            )
         return blocks, finish, "".join(reasoning_parts) if reasoning_parts else None

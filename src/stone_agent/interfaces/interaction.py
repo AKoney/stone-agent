@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from pathlib import Path
 
+from stone_agent.context.budget import ContextBudget
 from stone_agent.context.system_prompt import WORKSPACE_INSTRUCTIONS as DEFAULT_INSTRUCTIONS
 from stone_agent.core.loop import AgentLoop
 from stone_agent.messages import TextBlock
@@ -22,12 +23,14 @@ def create_agent(
     reasoning_effort: str | None = None,
     stream: bool = True,
     session: SessionLog | None = None,
+    context_budget: ContextBudget | None = None,
 ) -> AgentLoop:
     return AgentLoop(
         DeepSeekModel(api_key, model, base_url, thinking=thinking, reasoning_effort=reasoning_effort, stream=stream),
         workspace_tools(workspace),
         instructions=DEFAULT_INSTRUCTIONS,
         session=session,
+        context_budget=context_budget,
     )
 
 
@@ -42,6 +45,7 @@ def create_persisted_agent(
     reasoning_effort: str | None = None,
     stream: bool = True,
     session_id: str | None = None,
+    context_budget: ContextBudget | None = None,
 ) -> tuple[SessionHeader, AgentLoop]:
     resolved_workspace = workspace.expanduser().resolve()
     header, session = store.create(
@@ -50,7 +54,7 @@ def create_persisted_agent(
         model=model,
         session_id=session_id,
     )
-    return _bind_agent(header, session, api_key, model, base_url, thinking, reasoning_effort, stream)
+    return _bind_agent(header, session, api_key, model, base_url, thinking, reasoning_effort, stream, context_budget)
 
 
 def resume_persisted_agent(
@@ -63,9 +67,10 @@ def resume_persisted_agent(
     thinking: bool = False,
     reasoning_effort: str | None = None,
     stream: bool = True,
+    context_budget: ContextBudget | None = None,
 ) -> tuple[SessionHeader, AgentLoop]:
     header, session = store.open(session_id, repair=True)
-    return _bind_agent(header, session, api_key, model, base_url, thinking, reasoning_effort, stream)
+    return _bind_agent(header, session, api_key, model, base_url, thinking, reasoning_effort, stream, context_budget)
 
 
 def _bind_agent(
@@ -77,6 +82,7 @@ def _bind_agent(
     thinking: bool,
     reasoning_effort: str | None,
     stream: bool,
+    context_budget: ContextBudget | None,
 ) -> tuple[SessionHeader, AgentLoop]:
     try:
         workspace = Path(header.workspace).expanduser().resolve()
@@ -91,11 +97,28 @@ def _bind_agent(
             reasoning_effort=reasoning_effort,
             stream=stream,
             session=session,
+            context_budget=context_budget,
         )
         return header, agent
     except BaseException:
         session.close()
         raise
+
+
+def context_summary(events: list[SessionEvent]) -> str:
+    """展示最近一步；缺少用量时不沿用上一步的服务端计数。"""
+    actual = ""
+    for event in reversed(events):
+        data = event.data
+        if event.type == "context/usage" and not actual:
+            actual = f" · 实际输入 {data['input_tokens']:,}，输出 {data['output_tokens']:,}"
+        if event.type == "context/estimate":
+            limit = data["input_limit"]
+            budget = f" / {limit:,}" if limit is not None else "（请配置 context_budget）"
+            return f"Step {data['step']} · 预计输入 {data['input_tokens']:,}{budget} token{actual}"
+        if event.type == "turn/start":
+            break
+    return ""
 
 
 def transcript(events: Iterable[SessionEvent]) -> list[dict[str, str]]:

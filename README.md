@@ -7,7 +7,7 @@
 <p align="center"><em>Learn with every step.</em></p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a>
+  <strong>English</strong> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a> · <a href="quickstart.py">Quickstart</a>
 </p>
 
 ## Vision

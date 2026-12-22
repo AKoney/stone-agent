@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "stone-agent"
 version = "0.1.0"
-description = "A Python learning project for studying agent loops, tool calls and session history."
+description = "A general-purpose Python agent harness with tool execution and replayable sessions."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT AND LicenseRef-StoneAgent-Logo"

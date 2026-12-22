@@ -4,5 +4,10 @@
   "model": "deepseek-flash",
   "thinking": { "type": "enabled" },
   "reasoning_effort": "high",
-  "stream": false
+  "stream": false,
+  "context_budget": {
+    "window": 1000000,
+    "reserved_output": 32768,
+    "safety_margin": 4096
+  }
 }

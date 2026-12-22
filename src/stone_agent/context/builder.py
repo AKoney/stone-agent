@@ -30,6 +30,7 @@ def assemble_prompt(
 
 def freeze_request(
     prompt: AssembledPrompt, prepared: PreparedLlmCall, history: Iterable[HistoryItem],
+    *, max_output_tokens: int | None = None,
 ) -> LlmRequest:
     return LlmRequest(
         provider=prepared.provider,
@@ -37,4 +38,5 @@ def freeze_request(
         system=prompt.instructions,
         tools=prompt.tools,
         messages=tuple(history),
+        max_output_tokens=max_output_tokens,
     )

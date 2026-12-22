@@ -8,6 +8,7 @@ from stone_agent.providers.base import (
     LlmRequest,
     PreparedLlmCall,
     StreamChunk,
+    TokenUsage,
 )
 from stone_agent.providers.scripted import ScriptedModel
 
@@ -19,5 +20,6 @@ __all__ = [
     "LlmRequest",
     "PreparedLlmCall",
     "StreamChunk",
+    "TokenUsage",
     "ScriptedModel",
 ]
