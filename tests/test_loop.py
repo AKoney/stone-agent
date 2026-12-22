@@ -3,13 +3,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from stone_agent.deepseek import _api_messages
-from stone_agent.loop import AgentLoop, PreStepDecision
+from stone_agent.core.lifecycle import PreStepDecision
+from stone_agent.core.loop import AgentLoop
+from stone_agent.core.runner import run_agent
 from stone_agent.messages import TextBlock, ToolCallBlock, UserMessage
-from stone_agent.model import Finish, ScriptedModel, StreamChunk
-from stone_agent.runner import run_agent
+from stone_agent.providers import Finish, ScriptedModel, StreamChunk
+from stone_agent.providers.deepseek import _api_messages
 from stone_agent.tools import ToolRegistry
-from stone_agent.workspace import workspace_tools
+from stone_agent.tools.workspace import workspace_tools
 
 
 def reply(block):

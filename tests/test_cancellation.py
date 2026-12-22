@@ -5,13 +5,15 @@ from tempfile import TemporaryDirectory
 from threading import Event
 from unittest.mock import Mock, patch
 
-from stone_agent.loop import AgentLoop, Cancellation
-from stone_agent.messages import SessionLog, TextBlock, ToolCallBlock, UserMessage
-from stone_agent.model import Finish, ScriptedModel, StreamChunk
-from stone_agent.repair import TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN, repair_session_log
-from stone_agent.storage import JsonlSessionStore
+from stone_agent.core.cancellation import Cancellation
+from stone_agent.core.loop import AgentLoop
+from stone_agent.interfaces.web import WebSession
+from stone_agent.messages import TextBlock, ToolCallBlock, UserMessage
+from stone_agent.providers import Finish, ScriptedModel, StreamChunk
+from stone_agent.session import SessionLog
+from stone_agent.session.repair import TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN, repair_session_log
+from stone_agent.session.storage import JsonlSessionStore
 from stone_agent.tools import ToolOutcome, ToolRegistry, ToolSpec
-from stone_agent.web import WebSession
 
 
 def reply(*blocks):

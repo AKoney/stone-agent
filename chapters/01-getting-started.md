@@ -19,9 +19,9 @@ python -m pip install -e .
 stone-agent --workspace ./src/stone_agent
 ```
 
-`stone-agent` 和 `python -m stone_agent` 调用同一个[命令行入口](../src/stone_agent/cli.py)。不安装也可以在仓库根目录运行 `PYTHONPATH=src python3 -m stone_agent --workspace ./src/stone_agent`。
+`stone-agent` 和 `python -m stone_agent` 调用同一个[命令行入口](../src/stone_agent/interfaces/cli.py)。不安装也可以在仓库根目录运行 `PYTHONPATH=src python3 -m stone_agent --workspace ./src/stone_agent`。
 
-按提示输入密钥，终端不会回显。先问「用 file_info 和 read_file 检查 runner.py，解释 submit 和 run 的调用顺序」。接着问「为什么要先记录事件数量？」。观察模型能否结合上一次的文件内容回答。输入 `/exit` 退出。
+按提示输入密钥，终端不会回显。先问「用 file_info 和 read_file 检查 core/runner.py，解释 submit 和 run 的调用顺序」。接着问「为什么要先记录事件数量？」。观察模型能否结合上一次的文件内容回答。输入 `/exit` 退出。
 
 ## 本地配置与隐私
 

@@ -8,9 +8,9 @@ from pathlib import Path
 
 from stone_agent import AgentLoop
 from stone_agent.config import load_deepseek_config
-from stone_agent.interaction import create_agent, transcript
-from stone_agent.messages import SessionEvent
-from stone_agent.runner import run_agent
+from stone_agent.core.runner import run_agent
+from stone_agent.interfaces.interaction import create_agent, transcript
+from stone_agent.session import SessionEvent
 
 
 def summarize_turn(events: list[SessionEvent]) -> dict:

@@ -1,6 +1,6 @@
 # 02 · 从 submit 到 turn/end
 
-先读 [runner.py](../src/stone_agent/runner.py)。网页和命令行都使用 `run_agent()`。
+先读 [runner.py](../src/stone_agent/core/runner.py)。网页和命令行都使用 `run_agent()`。
 
 ```python
 start = len(agent.session.events)
@@ -13,14 +13,14 @@ return agent.session.events[start:]
 
 ## 两层循环分别做什么
 
-在 [loop.py](../src/stone_agent/loop.py) 中，`run()` 控制是否开启下一轮，`_turn()` 内部的 `while True` 控制同一轮是否继续执行。一个 Turn 从 `turn/start` 到 `turn/end`，每个 Step 从 `step/start` 到 `step/end`。Step 编号在新一轮从 1 开始。
+在 [loop.py](../src/stone_agent/core/loop.py) 中，`run()` 控制是否开启下一轮，`_run_steps()` 内部的 `while True` 控制同一轮是否继续执行。一个 Turn 从 `turn/start` 到 `turn/end`，每个 Step 从 `step/start` 到 `step/end`。Step 编号在新一轮从 1 开始。
 
 ```mermaid
 flowchart TD
     A["submit → next_turn"] --> B["开始 Turn"]
     B --> C["claim 领取输入，执行 pre_step"]
-    C -->|准入| D["step/start → settle_claim"]
-    D --> E["写入输入，从 Session 构建模型请求"]
+    C -->|准入| D["step/start → 准备模型请求"]
+    D --> E["step/input-committed → 构造请求快照"]
     E --> F["记录 assistant 消息"]
     F --> G{"需要工具吗？"}
     G -->|是| H["执行工具，结果写入 Session"]
@@ -53,13 +53,13 @@ flowchart TD
 
 | 顺序 | 文件 | 建议带着什么问题读 |
 | --- | --- | --- |
-| 01 | [runner.py](../src/stone_agent/runner.py) | 谁先调用 `submit()`，谁启动 `run()`？ |
-| 02 | [loop.py](../src/stone_agent/loop.py) | 外层怎样开启 Turn，内层怎样决定继续 Step？ |
-| 03 | [inbox.py](../src/stone_agent/inbox.py) | 输入何时被领取、确认，开步前抛异常又如何退回？ |
-| 04 | [messages.py](../src/stone_agent/messages.py) | 哪些事件能成为下一次请求中的消息？ |
-| 05 | [model.py](../src/stone_agent/model.py) · [deepseek.py](../src/stone_agent/deepseek.py) | 如何把模型响应还原成文本和工具调用？ |
-| 06 | [tools.py](../src/stone_agent/tools.py) · [workspace.py](../src/stone_agent/workspace.py) | 工具参数、返回值和错误如何传回模型？ |
-| 07 | [hooks.py](../src/stone_agent/hooks.py) · [Hook 示例](03-inbox.md) | 如何在不改动主循环的情况下观察或追加输入？ |
+| 01 | [runner.py](../src/stone_agent/core/runner.py) | 谁先调用 `submit()`，谁启动 `run()`？ |
+| 02 | [loop.py](../src/stone_agent/core/loop.py) | 外层怎样开启 Turn，内层怎样决定继续 Step？ |
+| 03 | [inbox.py](../src/stone_agent/core/inbox.py) | 输入何时被领取、确认，开步前抛异常又如何退回？ |
+| 04 | [projection.py](../src/stone_agent/session/projection.py) | 哪些事件能成为下一次请求中的消息？ |
+| 05 | [base.py](../src/stone_agent/providers/base.py) · [deepseek.py](../src/stone_agent/providers/deepseek.py) | 如何把模型响应还原成文本和工具调用？ |
+| 06 | [executor.py](../src/stone_agent/tools/executor.py) · [workspace.py](../src/stone_agent/tools/workspace.py) | 工具参数、返回值和错误如何传回模型？ |
+| 07 | [hooks.py](../src/stone_agent/extensions/hooks.py) · [Hook 示例](03-inbox.md) | 如何在不改动主循环的情况下观察或追加输入？ |
 
 ---
 

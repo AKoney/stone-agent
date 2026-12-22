@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from stone_agent.loop import AgentLoop, PreStepDecision
+from stone_agent.core.lifecycle import PreStepDecision
+from stone_agent.core.loop import AgentLoop
 from stone_agent.messages import TextBlock, ToolCallBlock
-from stone_agent.model import Finish, ScriptedModel, StreamChunk
+from stone_agent.providers import Finish, ScriptedModel, StreamChunk
 from stone_agent.tools import ToolOutcome, ToolRegistry, ToolSpec
 
 

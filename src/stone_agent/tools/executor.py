@@ -7,66 +7,20 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from typing import Any
 
-from stone_agent.cancellation import Cancellation
-from stone_agent.hooks import Waterfall
-from stone_agent.messages import SessionLog, UserMessage
-from stone_agent.repair import TOOL_NOT_STARTED
-
-ToolBody = Callable[[dict[str, Any]], "ToolOutcome"]
+from stone_agent.core.cancellation import Cancellation
+from stone_agent.extensions.hooks import Waterfall
+from stone_agent.messages import UserMessage
+from stone_agent.session.log import SessionLog
+from stone_agent.session.repair import TOOL_NOT_STARTED
+from stone_agent.tools.base import PreparedCall, ToolBatchResult, ToolCall, ToolOutcome, ToolSpec
 
 
-@dataclass(frozen=True)
-class ToolSpec:
-    name: str
-    description: str
-    parameters: dict[str, Any]
-    run: ToolBody
-
-
-@dataclass
-class ToolOutcome:
-    output: str
-    concludes_turn: bool = False
-    additional_contexts: list[UserMessage] = field(default_factory=list)
-    is_error: bool = False
-
-
-@dataclass(frozen=True)
-class ToolCall:
-    id: str
-    name: str
-    arguments: dict[str, Any]
-
-
-@dataclass
-class PreparedCall:
-    call: ToolCall
-    arguments: dict[str, Any]
-
-
-@dataclass(frozen=True)
-class ToolBatchResult:
-    concluded: bool
-    additional_contexts: tuple[UserMessage, ...]
-
-
-class ToolRegistry:
-    def __init__(self) -> None:
-        self._tools: dict[str, ToolSpec] = {}
+class ToolExecutor:
+    def __init__(self, lookup: Callable[[str], ToolSpec | None]) -> None:
+        self._lookup = lookup
         self.pre_execute: Waterfall[PreparedCall, PreparedCall] = Waterfall()
         self.post_execute: Waterfall[tuple[PreparedCall, ToolOutcome], ToolOutcome] = Waterfall()
-
-    def register(self, spec: ToolSpec) -> None:
-        self._tools[spec.name] = spec
-
-    def schemas(self) -> list[dict[str, Any]]:
-        return [
-            {"name": spec.name, "description": spec.description, "parameters": spec.parameters}
-            for spec in self._tools.values()
-        ]
 
     def execute(
         self,
@@ -98,7 +52,7 @@ class ToolRegistry:
         for call in calls:
             if skip_if_cancelled(call):
                 continue
-            spec = self._tools.get(call.name)
+            spec = self._lookup(call.name)
             if spec is None:
                 outcome = ToolOutcome(output=f"Error: unknown tool {call.name}", is_error=True)
             else:

@@ -1,6 +1,6 @@
 import unittest
 
-from stone_agent.inbox import Inbox
+from stone_agent.core.inbox import Inbox
 from stone_agent.messages import UserMessage
 
 

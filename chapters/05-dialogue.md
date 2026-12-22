@@ -6,7 +6,7 @@
 mkdir -p tmp
 PYTHONPATH=src python3 examples/template.py --workspace src/stone_agent \
   --config deepseek.config.json \
-  "读取 runner.py，解释 run_agent 的返回值。" \
+  "读取 core/runner.py，解释 run_agent 的返回值。" \
   "根据刚才读到的代码，解释为什么要先记下事件数量。" \
   > tmp/dialogue.jsonl
 ```

@@ -32,6 +32,46 @@ python -m unittest discover -s tests -v
 | `tmp/` | 本地实验、临时测试、讲义和运行记录，按需创建，Git 忽略 |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | 第三方材料的来源与许可原文 |
 
+## 运行时代码导航
+
+从 [core/runner.py](src/stone_agent/core/runner.py) 的 `run_agent()` 开始。它提交一条输入，调用循环，再把这次新增的事件交给调用方。CLI、网页和 Python 调用方共用这条路径。
+
+| 子包 | 当前职责 | 代码入口 |
+| --- | --- | --- |
+| `core` | 轮次、步骤、输入领取、生命周期与取消 | [循环](src/stone_agent/core/loop.py) · [生命周期](src/stone_agent/core/lifecycle.py) |
+| `session` | 事件编解码、历史与队列投影、JSONL 存储和恢复 | [日志](src/stone_agent/session/log.py) · [投影](src/stone_agent/session/projection.py) · [恢复](src/stone_agent/session/repair.py) |
+| `providers` | 统一请求和流式响应，提供离线脚本模型和 DeepSeek 适配器 | [协议](src/stone_agent/providers/base.py) · [离线模型](src/stone_agent/providers/scripted.py) |
+| `context` | 组装指令、工具定义、运行环境与历史快照 | [请求构建](src/stone_agent/context/builder.py) |
+| `tools` | 工具定义、注册、串行调度与只读工作区工具 | [注册表](src/stone_agent/tools/registry.py) · [执行器](src/stone_agent/tools/executor.py) |
+| `policies` | 步数与重试上限、调用 ID 校验、工作区路径限制 | [执行限制](src/stone_agent/policies/guard.py) · [重试](src/stone_agent/policies/retry.py) · [路径](src/stone_agent/policies/permission.py) |
+| `sandbox` | 定义受限命令的输入、结果和执行器协议 | [执行接口](src/stone_agent/sandbox/executor.py) |
+| `extensions` | 串行与瀑布式 Hook | [Hook](src/stone_agent/extensions/hooks.py) |
+| `interfaces` | 创建 Agent、恢复会话、展示对话与维护入口生命周期 | [共享装配](src/stone_agent/interfaces/interaction.py) · [CLI](src/stone_agent/interfaces/cli.py) · [Web](src/stone_agent/interfaces/web/server.py) |
+
+**预留能力**　OpenAI 适配器、Skills 和 MCP 目前只保留模块位置。Token 计量、上下文压缩和沙箱执行只定义了接口。默认工作区仍只提供读取与搜索，不会执行 Shell 命令。
+
+### 导入与依赖
+
+新代码直接使用子包。原有的 `stone_agent.loop`、`stone_agent.model`、`stone_agent.storage` 等路径保留兼容导出。消息类型仍由 [messages.py](src/stone_agent/messages.py) 提供。
+
+```python
+from stone_agent.core import AgentLoop, run_agent
+from stone_agent.messages import TextBlock
+from stone_agent.providers import Finish, ScriptedModel, StreamChunk
+from stone_agent.session import SessionLog
+from stone_agent.tools import ToolRegistry
+
+model = ScriptedModel(script=[
+    [StreamChunk(block=TextBlock("ok")), StreamChunk(finish=Finish("stop"))],
+])
+agent = AgentLoop(model, ToolRegistry())
+run_agent(agent, "hello")
+restored = SessionLog.from_jsonl(agent.session.to_jsonl())
+assert restored.derive_messages() == agent.session.derive_messages()
+```
+
+接入新模型时实现 `LanguageModel`，在入口选择适配器。循环只使用统一协议。修改事件格式时同时检查编解码、投影、旧日志和中断恢复。单独导入 `stone_agent.session` 可以离线回放，无需初始化模型、工具或界面。
+
 ## 提交前检查
 
 - 运行测试和受影响的示例。修改网页时，用 `./execute` 启动本地服务并检查页面。

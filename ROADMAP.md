@@ -2,7 +2,7 @@
 
 [中文首页](README.zh-CN.md) · [English](README.md) · [开源项目对照](chapters/06-references.md)
 
-**下一步建议先做会话回放。** 第一个目标是给定同一份事件记录，创建一个新的 Agent，在不调用模型、不执行工具的情况下，还原模型历史、待处理输入和下一轮编号。做到这一点后，再让用户关掉进程、重新打开并接着工作。
+**下一步聚焦执行可靠性。** 会话已经支持回放和本地恢复。接下来要区分可重试的错误、限制连续重复的工具调用，并让用户了解停止原因。模块职责见[开发指南](DEVELOPMENT.md)。
 
 ## 建议的发展路线
 
@@ -22,28 +22,29 @@ flowchart TD
     A --> B --> C --> D --> E --> F --> G --> H
 
     style A fill:#d1fae5,stroke:#059669,color:#064e3b
-    style B fill:#fef3c7,stroke:#d97706,color:#78350f
+    style B fill:#d1fae5,stroke:#059669,color:#064e3b
+    style C fill:#fef3c7,stroke:#d97706,color:#78350f
 ```
 
 ## 我们还缺什么？
 
-对照 [StoneAgent `53928d0`](https://github.com/AKoney/stone-agent/tree/53928d0) 与 [DeepSeek Harness `da0d984`](https://github.com/deepseek-ai/deepseek-harness/tree/da0d9842537f4ce472691d53ad9467eaa5a0b0a8)。第一列链接到参考实现，第二列说明 StoneAgent 的进度。
+对照 [StoneAgent 当前实现](src/stone_agent/) 与 [DeepSeek Harness `da0d984`](https://github.com/deepseek-ai/deepseek-harness/tree/da0d9842537f4ce472691d53ad9467eaa5a0b0a8)。第一列链接到参考实现，第二列说明 StoneAgent 的进度。
 
 🟢 核心机制已实现　🟡 已有部分能力　⚪ 待实现
 
 | 模块 | StoneAgent 当前状态 | 还需补齐的能力 |
 | --- | --- | --- |
-| [Agent Loop](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/agent-loop/src/agent.ts) · [Guard](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/guard/README.zh.md) | 🟢 [同步循环](src/stone_agent/loop.py)支持多轮、多步和取消检查 | 对外提供停止入口，限制单轮步数，检测重复调用 |
-| [Inbox](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/agent-loop/src/inbox.ts) | 🟢 [队列](src/stone_agent/inbox.py)支持领取、确认和退回 | 记录队列变化，回放待处理输入与领取状态 |
-| [Hooks](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/README.zh.md) | 🟢 [串行与瀑布式 Hook](src/stone_agent/hooks.py) | 按作用域注册和卸载扩展，管理插件生命周期 |
-| [Session](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/session-store/README.zh.md) · [Persistence](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/session/README.zh.md) | 🟡 [内存日志](src/stone_agent/messages.py)可生成模型历史 | 会话 ID、格式校验、持久化、恢复与分支 |
-| [Checkpoint](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/session/session-checkpoint-policy/src/index.ts) · [Recovery](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/session/src/repair.ts) | ⚪ 待实现 | 保存关键执行边界，区分未启动与结果未知的工具，修复未结束的步骤 |
-| [LLM](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/llm/README.zh.md) | 🟡 [模型接口](src/stone_agent/model.py)、流式和非流式响应、错误 Hook | 错误分类、有限重试、退避、Token 计量和更多模型适配器 |
+| [Agent Loop](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/agent-loop/src/agent.ts) · [Guard](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/guard/README.zh.md) | 🟢 [同步循环](src/stone_agent/core/loop.py)支持多轮、多步和取消检查 | 检测跨步骤的重复调用，区分有效进展与空转 |
+| [Inbox](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/agent-loop/src/inbox.ts) | 🟢 [队列](src/stone_agent/core/inbox.py)支持领取、确认和退回 | 在界面展示待处理输入与领取状态 |
+| [Hooks](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/README.zh.md) | 🟢 [串行与瀑布式 Hook](src/stone_agent/extensions/hooks.py) | 按作用域注册和卸载扩展，管理插件生命周期 |
+| [Session](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/session-store/README.zh.md) · [Persistence](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/session/README.zh.md) | 🟢 [会话日志](src/stone_agent/session/log.py)支持回放，[JSONL 存储](src/stone_agent/session/storage.py)支持独占续写与只读快照 | 会话分支与长日志的加载优化 |
+| [Checkpoint](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/session/session-checkpoint-policy/src/index.ts) · [Recovery](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/session/src/repair.ts) | 🟡 [中断恢复](src/stone_agent/session/repair.py)可归还输入并补齐未结束的工具结果 | 为有副作用的操作增加核对和检查点 |
+| [LLM](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/llm/README.zh.md) | 🟡 [模型接口](src/stone_agent/providers/base.py)、流式和非流式响应、错误 Hook 和[重试上限](src/stone_agent/policies/retry.py) | 错误分类、退避、Token 计量和更多模型适配器 |
 | [System Prompt](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/system-prompt/README.zh.md) | 🟡 固定系统指令 | 分段组装提示词，按工作区加载指令 |
-| [Context](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/context/README.zh.md) | 🟡 运行时消息与完整历史 | 按需引用文件，分配上下文预算 |
+| [Context](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/context/README.zh.md) | 🟡 [请求构建](src/stone_agent/context/builder.py)使用运行时消息与完整历史 | 按需引用文件，分配上下文预算 |
 | [Compaction](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/compaction/README.zh.md) | ⚪ 待实现 | 压缩早期历史，裁剪过长的工具输出 |
-| [Tools](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/tools/README.zh.md) | 🟡 [串行工具执行](src/stone_agent/tools.py)与五个只读文件工具 | 统一参数校验、超时控制、只读并发和受控写入 |
-| [Permissions](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/interaction/README.zh.md) | ⚪ 待实现 | 按操作决定允许、拒绝或请求用户批准 |
+| [Tools](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/tools/README.zh.md) | 🟡 [串行工具执行](src/stone_agent/tools/executor.py)与五个只读文件工具 | 统一参数校验、超时控制、只读并发和受控写入 |
+| [Permissions](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/interaction/README.zh.md) | 🟡 [工作区路径限制](src/stone_agent/policies/permission.py) | 按操作决定允许、拒绝或请求用户批准 |
 | [Shell](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/shell/README.zh.md) · [Sandbox](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/sandbox/README.zh.md) | ⚪ 待实现 | 隔离命令执行环境，限制进程可访问的资源 |
 | [Skills](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/skill/README.zh.md) | ⚪ 待实现 | 发现技能、按需加载、限定可见范围 |
 | [MCP](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/mcp/README.zh.md) | ⚪ 待实现 | 连接外部服务，将工具接入权限和日志系统 |
@@ -51,33 +52,18 @@ flowchart TD
 | [Jobs](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/jobs/README.zh.md) | ⚪ 待实现 | 后台执行、进度查询、取消与完成通知 |
 | [Subagent](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/subagent/README.zh.md) | ⚪ 待实现 | 委派任务、隔离子会话、回传结果 |
 | [Team](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/team/README.zh.md) · [Workflow](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/workflow/README.zh.md) | ⚪ 待实现 | 共享任务归属、管理依赖、编排多 Agent 协作 |
-| [会话查询与交互](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/session-query/README.zh.md) | 🟡 [命令行](src/stone_agent/cli.py)和[本地网页](src/stone_agent/web.py)共用执行入口 | 展示工具进度，支持暂停、审批、历史查找与恢复 |
+| [会话查询与交互](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/session-query/README.zh.md) | 🟡 [命令行](src/stone_agent/interfaces/cli.py)和[本地网页](src/stone_agent/interfaces/web/server.py)共用执行入口 | 展示工具进度，支持暂停、审批、历史查找与恢复 |
 
 ## 阶段二 · 会话系统
 
-### 为什么先做回放
+### 从事件恢复会话
 
-在当前实现中，给 `pre_step` 注册一个拒绝输入的 Hook，然后分别运行下面两种情况。
+给 `pre_step` 注册一个拒绝输入的 Hook。提交 A 和 B，拒绝 A 后重建会话，只有 B 应当留在队列中。[回放测试](tests/test_session_replay.py)验证了这一场景。
 
-| 提交顺序 | 会话记录 | 停止后等待处理的消息 |
-| --- | --- | --- |
-| 提交 A，拒绝 A | `turn/start → turn/end(blocked)` | 空 |
-| 提交 A 和 B，拒绝 A | `turn/start → turn/end(blocked)` | B |
-
-两次运行的日志完全相同。即使把日志逐行写进文件，也无法判断重启后是否应该处理 B。原因在于 [Inbox](src/stone_agent/inbox.py) 独立维护队列，[SessionLog](src/stone_agent/messages.py) 只有在输入获准进入模型请求后才记录用户消息。
-
-DeepSeek Harness 将队列的变化写入会话，再根据事件顺序恢复队列和领取状态。StoneAgent 可以先借用这个设计，让内存中的回放结果与实际运行一致。[队列投影源码](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/agent-loop/src/inbox.ts#L93-L119)
-
-### 交付顺序
-
-建议按以下顺序交付。每一步都可以独立演示。
-
-1. **内存回放。** 记录输入进入和离开队列的事件，保留消息 ID、来源、顺序和目标队列。让实时执行和回放共用同一套状态更新逻辑。先覆盖已结束的轮次，确保重放后 B 只出现一次，已拒绝的 A 不会重新入队，下一轮和消息 ID 继续递增。
-2. **跨进程续聊。** 为每个会话分配稳定 ID，用带版本的 JSONL 保存事件，校验序号和会话归属。先支持从完整轮次恢复。命令行重启后可以选回原会话，追问前一次读取的文件。恢复时重新取得凭据，避免把 API Key 写入日志。
-3. **中断恢复。** 把检查点放到模型请求和工具执行的关键边界。进程在确认领取前退出时，归还尚未确认的输入；在步骤已开始、用户消息尚未写入时，保留足够信息判断输入去向。两个工具只返回一个结果时，保留已有结果，明确标注另一个调用的状态。对可能产生副作用且结果未知的操作，先核对外部状态。
-4. **统一入口。** 命令行与网页使用同一套会话列表、恢复逻辑和进度事件。用户能看到上次停在哪一步，并决定是否继续。
-
-[对话模板](examples/template.py) 逐轮导出对话和工具摘要，方便观察执行过程。要从中断处恢复，还需要在执行期间记录队列变化、工具结果和步骤边界。
+- [Inbox](src/stone_agent/core/inbox.py) 记录领取和退回。输入获准后，同一条事件提交原始领取 ID 和最终消息。[投影](src/stone_agent/session/projection.py) 用相同规则更新实时状态和回放状态。
+- [存储层](src/stone_agent/session/storage.py) 校验格式版本、会话 ID 和事件序号。只读查看不会修复文件，可写恢复时同一会话只允许一个写入者。
+- [恢复逻辑](src/stone_agent/session/repair.py) 区分工具未启动和执行结果未知。无法确认结果时保留核对提示，回放期间不会重发模型请求或工具调用。
+- 命令行支持 `--list-sessions` 和 `--resume`。网页服务提供会话列表和恢复接口，页面上的历史查找和进度展示仍待完善。
 
 ## 后续阶段的交付目标
 

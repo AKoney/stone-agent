@@ -12,14 +12,14 @@ license = "MIT AND LicenseRef-StoneAgent-Logo"
 license-files = ["LICENSE", "BRAND.md", "THIRD_PARTY_NOTICES.md"]
 
 [project.scripts]
-stone-agent = "stone_agent.cli:main"
+stone-agent = "stone_agent.interfaces.cli:main"
 
 [tool.setuptools]
 include-package-data = false
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["stone_agent"]
+include = ["stone_agent", "stone_agent.*"]
 namespaces = false
 
 [tool.setuptools.package-data]

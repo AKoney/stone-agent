@@ -9,14 +9,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from stone_agent import cli
-from stone_agent.interaction import resume_persisted_agent, transcript
-from stone_agent.loop import AgentLoop
-from stone_agent.messages import SessionLog, ToolCallBlock, UserMessage
-from stone_agent.model import Finish, ScriptedModel, StreamChunk
-from stone_agent.storage import JsonlSessionStore, SessionBusyError, _JsonlWriter
+from stone_agent.core.loop import AgentLoop
+from stone_agent.interfaces import cli
+from stone_agent.interfaces.interaction import resume_persisted_agent, transcript
+from stone_agent.interfaces.web import WebSession
+from stone_agent.messages import ToolCallBlock, UserMessage
+from stone_agent.providers import Finish, ScriptedModel, StreamChunk
+from stone_agent.session import SessionLog
+from stone_agent.session.storage import JsonlSessionStore, SessionBusyError, _JsonlWriter
 from stone_agent.tools import ToolOutcome, ToolRegistry, ToolSpec
-from stone_agent.web import WebSession
 
 
 class SessionStorageTests(unittest.TestCase):
@@ -66,7 +67,7 @@ class SessionStorageTests(unittest.TestCase):
         script = """
 import os, sys
 from pathlib import Path
-from stone_agent.storage import JsonlSessionStore, SessionBusyError
+from stone_agent.session.storage import JsonlSessionStore, SessionBusyError
 try:
     _, log = JsonlSessionStore(Path(sys.argv[1])).open("test")
 except SessionBusyError:
@@ -169,14 +170,14 @@ os._exit(0)
         ]])
         agent = AgentLoop(model, tools, session=log)
         agent.submit("execute")
-        with patch("stone_agent.storage.os.fsync", side_effect=record_sync):
+        with patch("stone_agent.session.storage.os.fsync", side_effect=record_sync):
             agent.run()
         self.assertEqual(order, ["tool/call", "execute", "tool/result"])
 
     def test_short_write_is_not_published_or_silently_retried(self):
         _, log = self.create()
         write = os.write
-        with patch("stone_agent.storage.os.write", side_effect=lambda fd, data: write(fd, data[:8])):
+        with patch("stone_agent.session.storage.os.write", side_effect=lambda fd, data: write(fd, data[:8])):
             with self.assertRaisesRegex(OSError, "第 2 行"):
                 log.append("turn/start", turn=1)
         self.assertTrue(log.closed)
@@ -261,7 +262,7 @@ os._exit(0)
         with self.assertRaises(SessionBusyError):
             resume_persisted_agent(self.store, first, "dummy")
         second = web.configure(data)["sessionId"]
-        with patch("stone_agent.interaction.create_agent", side_effect=ValueError("model")):
+        with patch("stone_agent.interfaces.interaction.create_agent", side_effect=ValueError("model")):
             with self.assertRaisesRegex(ValueError, "model"):
                 resume_persisted_agent(self.store, first, "dummy")
         web.resume({"sessionId": first, "apiKey": "dummy"})

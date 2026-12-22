@@ -3,23 +3,25 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from stone_agent.deepseek import _api_messages
-from stone_agent.interaction import create_persisted_agent, resume_persisted_agent, transcript
-from stone_agent.loop import AgentLoop, Cancellation, PreStepDecision
+from stone_agent.core.cancellation import Cancellation
+from stone_agent.core.lifecycle import PreStepDecision
+from stone_agent.core.loop import AgentLoop
+from stone_agent.core.runner import run_agent
+from stone_agent.interfaces.interaction import create_persisted_agent, resume_persisted_agent, transcript
+from stone_agent.interfaces.web import WebSession
 from stone_agent.messages import (
     AssistantMessage,
-    SessionLog,
     TextBlock,
     ToolCallBlock,
     UserMessage,
 )
-from stone_agent.model import Finish, ScriptedModel, StreamChunk
-from stone_agent.repair import TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN, open_turn_closers, repair_session_log
-from stone_agent.runner import run_agent
-from stone_agent.storage import JsonlSessionStore
+from stone_agent.providers import Finish, ScriptedModel, StreamChunk
+from stone_agent.providers.deepseek import _api_messages
+from stone_agent.session import SessionLog
+from stone_agent.session.repair import TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN, open_turn_closers, repair_session_log
+from stone_agent.session.storage import JsonlSessionStore
 from stone_agent.tools import ToolOutcome, ToolRegistry, ToolSpec
-from stone_agent.web import WebSession
-from stone_agent.workspace import workspace_tools
+from stone_agent.tools.workspace import workspace_tools
 
 
 def reply(block):

@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from stone_agent.deepseek import DEFAULT_BASE_URL, MODELS
+from stone_agent.providers.deepseek import DEFAULT_BASE_URL, MODELS
 
 
 def load_deepseek_config(path: Path) -> dict:
