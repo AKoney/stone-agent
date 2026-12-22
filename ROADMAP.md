@@ -2,7 +2,7 @@
 
 [中文首页](README.zh-CN.md) · [English](README.md) · [开源项目对照](chapters/06-references.md)
 
-**下一步聚焦执行可靠性。** 会话已经支持回放和本地恢复。接下来要区分可重试的错误、限制连续重复的工具调用，并让用户了解停止原因。模块职责见[开发指南](DEVELOPMENT.md)。
+**下一步聚焦上下文工程。** 循环已经支持取消、有限退避重试和重复工具调用检测。接下来先计量每一步的输入，再按模型窗口分配预算，验证长会话中的信息保留情况。模块职责见[开发指南](DEVELOPMENT.md)。
 
 ## 建议的发展路线
 
@@ -23,7 +23,8 @@ flowchart TD
 
     style A fill:#d1fae5,stroke:#059669,color:#064e3b
     style B fill:#d1fae5,stroke:#059669,color:#064e3b
-    style C fill:#fef3c7,stroke:#d97706,color:#78350f
+    style C fill:#d1fae5,stroke:#059669,color:#064e3b
+    style D fill:#fef3c7,stroke:#d97706,color:#78350f
 ```
 
 ## 我们还缺什么？
@@ -34,12 +35,12 @@ flowchart TD
 
 | 模块 | StoneAgent 当前状态 | 还需补齐的能力 |
 | --- | --- | --- |
-| [Agent Loop](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/agent-loop/src/agent.ts) · [Guard](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/guard/README.zh.md) | 🟢 [同步循环](src/stone_agent/core/loop.py)支持多轮、多步和取消检查 | 检测跨步骤的重复调用，区分有效进展与空转 |
+| [Agent Loop](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/agent-loop/src/agent.ts) · [Guard](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/guard/README.zh.md) | 🟢 [同步循环](src/stone_agent/core/loop.py)支持取消和[连续重复检测](src/stone_agent/policies/guard.py) | 评估交替循环与长任务中的进展判断 |
 | [Inbox](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/agent-loop/src/inbox.ts) | 🟢 [队列](src/stone_agent/core/inbox.py)支持领取、确认和退回 | 在界面展示待处理输入与领取状态 |
 | [Hooks](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/README.zh.md) | 🟢 [串行与瀑布式 Hook](src/stone_agent/extensions/hooks.py) | 按作用域注册和卸载扩展，管理插件生命周期 |
 | [Session](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/session-store/README.zh.md) · [Persistence](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/session/README.zh.md) | 🟢 [会话日志](src/stone_agent/session/log.py)支持回放，[JSONL 存储](src/stone_agent/session/storage.py)支持独占续写与只读快照 | 会话分支与长日志的加载优化 |
 | [Checkpoint](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/session/session-checkpoint-policy/src/index.ts) · [Recovery](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/session/src/repair.ts) | 🟡 [中断恢复](src/stone_agent/session/repair.py)可归还输入并补齐未结束的工具结果 | 为有副作用的操作增加核对和检查点 |
-| [LLM](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/llm/README.zh.md) | 🟡 [模型接口](src/stone_agent/providers/base.py)、流式和非流式响应、错误 Hook 和[重试上限](src/stone_agent/policies/retry.py) | 错误分类、退避、Token 计量和更多模型适配器 |
+| [LLM](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/llm/README.zh.md) | 🟡 [模型接口](src/stone_agent/providers/base.py)、流式和非流式响应、错误 Hook 和[可取消的退避重试](src/stone_agent/policies/retry.py) | Token 计量和更多模型适配器 |
 | [System Prompt](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/core/system-prompt/README.zh.md) | 🟡 固定系统指令 | 分段组装提示词，按工作区加载指令 |
 | [Context](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/context/README.zh.md) | 🟡 [请求构建](src/stone_agent/context/builder.py)使用运行时消息与完整历史 | 按需引用文件，分配上下文预算 |
 | [Compaction](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/compaction/README.zh.md) | ⚪ 待实现 | 压缩早期历史，裁剪过长的工具输出 |
@@ -65,7 +66,7 @@ flowchart TD
 - [恢复逻辑](src/stone_agent/session/repair.py) 区分工具未启动和执行结果未知。无法确认结果时保留核对提示，回放期间不会重发模型请求或工具调用。
 - 命令行支持 `--list-sessions` 和 `--resume`。网页服务提供会话列表和恢复接口，页面上的历史查找和进度展示仍待完善。
 
-## 后续阶段的交付目标
+## 阶段三及后续交付目标
 
 | 阶段 | 可观察的交付结果 | 依赖 |
 | --- | --- | --- |

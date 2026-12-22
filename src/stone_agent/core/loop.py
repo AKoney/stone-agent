@@ -44,8 +44,14 @@ from stone_agent.messages import (
     TurnEnd,
     UserMessage,
 )
-from stone_agent.policies.guard import DEFAULT_MAX_STEPS_PER_TURN, validate_limits, validate_tool_calls
-from stone_agent.policies.retry import DEFAULT_MAX_RETRIES, should_retry
+from stone_agent.policies.guard import (
+    DEFAULT_MAX_STEPS_PER_TURN,
+    DEFAULT_REPEAT_LIMIT,
+    RepeatedToolGuard,
+    validate_limits,
+    validate_tool_calls,
+)
+from stone_agent.policies.retry import DEFAULT_MAX_RETRIES, RetryPolicy, classify_failure
 from stone_agent.providers.base import Finish, LanguageModel, LlmRequest, PreparedLlmCall
 from stone_agent.session.log import SessionLog
 from stone_agent.session.repair import missing_tool_results
@@ -62,13 +68,17 @@ class AgentLoop:
         session: SessionLog | None = None,
         max_steps_per_turn: int = DEFAULT_MAX_STEPS_PER_TURN,
         max_retries: int = DEFAULT_MAX_RETRIES,
+        retry_policy: RetryPolicy | None = None,
+        repeat_limit: int | None = DEFAULT_REPEAT_LIMIT,
     ) -> None:
-        validate_limits(max_steps_per_turn, max_retries)
+        validate_limits(max_steps_per_turn, max_retries, repeat_limit)
         self.model = model
         self.tools = tools
         self.instructions = instructions
         self.max_steps_per_turn = max_steps_per_turn
         self.max_retries = max_retries
+        self.retry_policy = retry_policy or RetryPolicy()
+        self.repeat_limit = repeat_limit
         self.session = session if session is not None else SessionLog()
         self.inbox = Inbox(self.session)
         self.ids = IdFactory(self.session.max_id_serial)
@@ -91,6 +101,8 @@ class AgentLoop:
         instructions: str = DEFAULT_INSTRUCTIONS,
         max_steps_per_turn: int = DEFAULT_MAX_STEPS_PER_TURN,
         max_retries: int = DEFAULT_MAX_RETRIES,
+        retry_policy: RetryPolicy | None = None,
+        repeat_limit: int | None = DEFAULT_REPEAT_LIMIT,
     ) -> AgentLoop:
         """从已有会话日志重建 AgentLoop（无需重新调用模型或工具）。"""
         return cls(
@@ -100,6 +112,8 @@ class AgentLoop:
             session=session,
             max_steps_per_turn=max_steps_per_turn,
             max_retries=max_retries,
+            retry_policy=retry_policy,
+            repeat_limit=repeat_limit,
         )
 
     def cancel(self, reason: str = "user", *, keep_inbox: bool = False) -> bool:
@@ -110,7 +124,7 @@ class AgentLoop:
                 return False
             if not keep_inbox:
                 phase.cancel.discard_ids = self.inbox.queued_ids()
-            phase.cancel.reason = reason
+            phase.cancel.abort(reason)
             return True
 
     def submit(self, text: str) -> UserMessage:
@@ -162,6 +176,7 @@ class AgentLoop:
         """返回本轮的结束原因，以及是否继续处理排队输入。"""
         # None 表示工具结果还需要一次模型请求。
         turn_ends: TurnEnd | None = None
+        guard = RepeatedToolGuard(self.repeat_limit)
         target: InboxTarget = "next-turn"
         while True:
             phase.cancel.raise_if_aborted()
@@ -202,6 +217,15 @@ class AgentLoop:
                 if not self.session.closed:
                     self.session.append("step/end", turn=phase.turn, step=phase.step)
             phase.cancel.raise_if_aborted()
+            # 待处理的新输入或明确结束的步骤会打断连续重复计数。
+            check_batch = step_end is None and not self.inbox.next_step
+            stop = guard.observe(self.session.events[start.seq:] if check_batch else ())
+            if stop:
+                self.session.append(
+                    "guard/stop", turn=phase.turn, step=phase.step,
+                    code="repeated_tools", count=guard.count, detail=stop,
+                )
+                return TurnEnd("blocked", stop), False
             if turn_ends is not None and not self.inbox.next_step:
                 self.turn_stopping.dispatch(TurnStoppingPayload(turn=phase.turn, inbox=self.inbox))
                 phase.cancel.raise_if_aborted()
@@ -239,7 +263,7 @@ class AgentLoop:
         if not isinstance(entered, EnteredStep):
             raise TypeError("step requires an enter decision")
         first_attempt = True
-        attempts = 0
+        failures = 0
         while True:
             phase.cancel.raise_if_aborted()
             prepared = self._prepare_request(entered.selection, phase)
@@ -249,23 +273,16 @@ class AgentLoop:
             first_attempt = False
             request = freeze_request(entered.prompt, prepared, self.session.derive_messages())
             phase.cancel.raise_if_aborted()
-            blocks, finish, reasoning_content = self._stream(prepared, request, phase)
+            try:
+                blocks, finish, reasoning_content = self._stream(prepared, request, phase)
+            except (TimeoutError, ConnectionError) as error:
+                kind = "timeout" if isinstance(error, TimeoutError) else "connection"
+                finish = Finish("error", "模型请求超时或连接中断", error_kind=kind)
+                blocks, reasoning_content = [], None
             phase.cancel.raise_if_aborted()
             if finish.kind == "error":
-                attempts += 1
-                self.session.append(
-                    "assistant/attempt",
-                    turn=phase.turn,
-                    step=phase.step,
-                    detail=finish.detail,
-                )
-                phase.cancel.raise_if_aborted()
-                retry = should_retry(
-                    attempts, self.max_retries, lambda: self.request_error.dispatch(finish, lambda: False),
-                )
-                phase.cancel.raise_if_aborted()
-                if not retry:
-                    raise RuntimeError(finish.detail or "model request failed")
+                failures += 1
+                self._wait_for_retry(classify_failure(finish), failures, phase)
                 continue
             tool_calls = [block for block in blocks if block.type == "tool-call"]
             validate_tool_calls(tool_calls)
@@ -294,6 +311,31 @@ class AgentLoop:
             if batch.concluded:
                 return StepEnd("completed")
             return None
+
+    def _wait_for_retry(self, finish: Finish, failures: int, phase: TurnPhase) -> None:
+        """记录失败并等待下一次尝试。拒绝重试或收到取消时直接结束。"""
+        self.session.append(
+            "assistant/attempt",
+            turn=phase.turn,
+            step=phase.step,
+            detail=finish.detail,
+            attempt=failures,
+            error_kind=finish.error_kind,
+            status_code=finish.status_code,
+        )
+        phase.cancel.raise_if_aborted()
+        delay = self.retry_policy.next_delay(
+            finish, failures, self.max_retries,
+            lambda default: self.request_error.dispatch(finish, lambda: default),
+        )
+        phase.cancel.raise_if_aborted()
+        if delay is None:
+            raise RuntimeError(finish.detail or "model request failed")
+        self.session.append(
+            "assistant/retry", turn=phase.turn, step=phase.step,
+            next_attempt=failures + 1, delay_seconds=delay,
+        )
+        phase.cancel.wait(delay)
 
     def _prepare_request(self, selection: ModelSelection, phase: TurnPhase) -> PreparedLlmCall:
         payload = RequestPayload(turn=phase.turn, step=phase.step, selection=selection)

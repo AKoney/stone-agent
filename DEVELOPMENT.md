@@ -43,7 +43,7 @@ python -m unittest discover -s tests -v
 | `providers` | 统一请求和流式响应，提供离线脚本模型和 DeepSeek 适配器 | [协议](src/stone_agent/providers/base.py) · [离线模型](src/stone_agent/providers/scripted.py) |
 | `context` | 组装指令、工具定义、运行环境与历史快照 | [请求构建](src/stone_agent/context/builder.py) |
 | `tools` | 工具定义、注册、串行调度与只读工作区工具 | [注册表](src/stone_agent/tools/registry.py) · [执行器](src/stone_agent/tools/executor.py) |
-| `policies` | 步数与重试上限、调用 ID 校验、工作区路径限制 | [执行限制](src/stone_agent/policies/guard.py) · [重试](src/stone_agent/policies/retry.py) · [路径](src/stone_agent/policies/permission.py) |
+| `policies` | 步数上限、重复调用检测、错误分类、退避重试和工作区路径限制 | [执行限制](src/stone_agent/policies/guard.py) · [重试](src/stone_agent/policies/retry.py) · [路径](src/stone_agent/policies/permission.py) |
 | `sandbox` | 定义受限命令的输入、结果和执行器协议 | [执行接口](src/stone_agent/sandbox/executor.py) |
 | `extensions` | 串行与瀑布式 Hook | [Hook](src/stone_agent/extensions/hooks.py) |
 | `interfaces` | 创建 Agent、恢复会话、展示对话与维护入口生命周期 | [共享装配](src/stone_agent/interfaces/interaction.py) · [CLI](src/stone_agent/interfaces/cli.py) · [Web](src/stone_agent/interfaces/web/server.py) |
@@ -71,6 +71,40 @@ assert restored.derive_messages() == agent.session.derive_messages()
 ```
 
 接入新模型时实现 `LanguageModel`，在入口选择适配器。循环只使用统一协议。修改事件格式时同时检查编解码、投影、旧日志和中断恢复。单独导入 `stone_agent.session` 可以离线回放，无需初始化模型、工具或界面。
+
+## 执行策略
+
+每个 Step 独立计算重试次数。默认首次请求失败后最多再试 3 次，依次等待 0.5、1、2 秒。网络超时、连接中断和 HTTP 408、429、500、502、503、504 会触发退避。服务端若返回 `Retry-After`，按两种等待时间中较长的一个执行。服务端要求等待超过 30 秒时，当前请求直接失败。
+
+认证、权限、余额、参数和响应格式错误直接终止。未分类的错误默认停止，旧适配器可通过 `request_error` Hook 明确批准重试。Hook 可以拒绝临时错误的重试，无法突破次数限制或放行已知的永久错误。退避期间可取消。网络中断后服务端可能已处理上次请求，重试可能产生额外用量。
+
+同一轮连续 3 步的工具批次完全相同时，循环记录 `guard/stop` 并以 `blocked` 收尾。比较工具顺序、名称、执行时的参数、错误标记和输出，忽略调用 ID 和 JSON 对象键顺序。分页参数、结果或待处理的下一步输入发生变化时，重新计数。已执行的结果仍可回放。这个检查在批次结束后进行，不能替代写操作的幂等保护。
+
+Python 调用方可以在 `AgentLoop(...)` 或 `AgentLoop.from_session(...)` 中覆盖默认值。下面的离线示例模拟第一次请求超时，等待一秒后重试成功。
+
+```python
+from stone_agent.core import AgentLoop, run_agent
+from stone_agent.messages import TextBlock
+from stone_agent.policies.retry import RetryPolicy
+from stone_agent.providers import Finish, ScriptedModel, StreamChunk
+from stone_agent.tools import ToolRegistry
+
+model = ScriptedModel(script=[
+    [StreamChunk(finish=Finish("error", error_kind="timeout"))],
+    [StreamChunk(block=TextBlock("ok")), StreamChunk(finish=Finish("stop"))],
+])
+agent = AgentLoop(
+    model, ToolRegistry(),
+    max_retries=2,
+    retry_policy=RetryPolicy(initial_delay=1, max_delay=10),
+    repeat_limit=4,
+)
+events = run_agent(agent, "hello")
+assert [e.data["delay_seconds"] for e in events if e.type == "assistant/retry"] == [1]
+assert events[-1].data["reason"] == "completed"
+```
+
+`max_retries=0` 禁止重试，`repeat_limit=None` 关闭重复检测。两个选项都保留每轮步数上限。离线验证见[策略测试](tests/test_policies.py)。
 
 ## 提交前检查
 

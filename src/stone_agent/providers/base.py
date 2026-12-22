@@ -9,12 +9,19 @@ from typing import Any, Literal, Protocol
 from stone_agent.messages import ContentBlock, HistoryItem
 
 FinishKind = Literal["stop", "error", "max-tokens"]
+ErrorKind = Literal[
+    "unknown", "timeout", "connection", "rate_limit", "server",
+    "authentication", "permission", "quota", "invalid_request", "invalid_response", "configuration",
+]
 
 
 @dataclass(frozen=True)
 class Finish:
     kind: FinishKind
     detail: str = ""
+    error_kind: ErrorKind = "unknown"
+    status_code: int | None = None
+    retry_after: float | None = None
 
 
 @dataclass(frozen=True)

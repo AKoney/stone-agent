@@ -121,6 +121,8 @@ def main() -> int:
             for message in transcript(events):
                 if message["role"] == "assistant":
                     print(message["text"])
+                elif message["role"] == "system":
+                    print(message["text"], file=sys.stderr)
     except OSError as error:
         print(f"会话读写失败，请重新打开：{error}", file=sys.stderr)
         return 1

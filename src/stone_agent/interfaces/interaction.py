@@ -104,7 +104,9 @@ def transcript(events: Iterable[SessionEvent]) -> list[dict[str, str]]:
         for message in event.input_messages:
             if message.source == "user":
                 messages.append({"role": "user", "text": message.text})
-        if event.type == "agent/inbox/settled" and event.data["outcome"] == "review":
+        if event.type == "guard/stop":
+            messages.append({"role": "system", "text": event.data["detail"]})
+        elif event.type == "agent/inbox/settled" and event.data["outcome"] == "review":
             originals = "\n".join(event.data["originals"])
             messages.append({"role": "system", "text": f"旧会话输入可能只写入了一部分，请核对原文后继续：\n{originals}"})
         elif event.type == "assistant/message":

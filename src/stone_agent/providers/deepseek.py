@@ -3,21 +3,52 @@
 from __future__ import annotations
 
 import json
+import socket
 import ssl
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from http.client import HTTPException
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from http.client import HTTPException, IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from stone_agent.messages import AssistantMessage, SystemMessage, TextBlock, ToolCallBlock, UserMessage
-from stone_agent.providers.base import Finish, LlmRequest, PreparedLlmCall, StreamChunk
+from stone_agent.policies.retry import http_error_kind
+from stone_agent.providers.base import ErrorKind, Finish, LlmRequest, PreparedLlmCall, StreamChunk
 
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 MODELS = ("deepseek-flash", "deepseek-v4-pro")
+
+
+def _retry_after(value: str | None) -> float | None:
+    """Retry-After 可以是秒数或 HTTP 日期。无效字段使用本地退避。"""
+    if not value:
+        return None
+    value = value.strip()
+    if value.isascii() and value.isdigit():
+        return float(value)
+    try:
+        when = parsedate_to_datetime(value)
+        return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
+    except (ValueError, OverflowError, TypeError):
+        return None
+
+
+def _transport_error(error: BaseException) -> ErrorKind:
+    cause = error.reason if isinstance(error, URLError) else error
+    if isinstance(cause, ssl.SSLError):
+        return "configuration"
+    if isinstance(cause, TimeoutError):
+        return "timeout"
+    if isinstance(cause, socket.gaierror):
+        return "connection" if cause.errno == socket.EAI_AGAIN else "configuration"
+    if isinstance(cause, (ConnectionError, IncompleteRead)):
+        return "connection"
+    return "unknown"
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -105,7 +136,9 @@ def _response_chunks(lines: Iterator[bytes]) -> Iterator[StreamChunk]:
             if choice.get("finish_reason") is not None:
                 reason = choice["finish_reason"]
 
-    if not complete or reason is None:
+    if not complete:
+        raise ConnectionError("DeepSeek 响应在结束前中断")
+    if reason is None:
         raise ValueError("DeepSeek 响应在结束前中断")
     yield from _finish_chunks(reason, pending_calls)
 
@@ -202,15 +235,20 @@ class DeepSeekModel(PreparedLlmCall):
                     yield from _completion_chunks(json.load(response))
         except HTTPError as error:
             error.close()
+            retry_after = _retry_after(error.headers.get("Retry-After") if error.headers else None)
             detail = {
                 401: "请检查 API Key",
                 402: "请检查账户余额",
+                403: "无权访问该模型",
                 429: "请求过于频繁，请稍后再试",
             }.get(error.code, "请求失败")
-            yield StreamChunk(finish=Finish("error", f"DeepSeek HTTP {error.code}，{detail}"))
-        except (URLError, OSError, HTTPException):
-            yield StreamChunk(finish=Finish("error", "DeepSeek 连接失败或超时"))
-        except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
-            yield StreamChunk(finish=Finish("error", "DeepSeek 响应格式无效"))
+            yield StreamChunk(finish=Finish(
+                "error", f"DeepSeek HTTP {error.code}，{detail}",
+                error_kind=http_error_kind(error.code), status_code=error.code, retry_after=retry_after,
+            ))
+        except (URLError, OSError, HTTPException) as error:
+            yield StreamChunk(finish=Finish("error", "DeepSeek 连接失败或超时", error_kind=_transport_error(error)))
+        except (json.JSONDecodeError, KeyError, TypeError, AttributeError, IndexError):
+            yield StreamChunk(finish=Finish("error", "DeepSeek 响应格式无效", error_kind="invalid_response"))
         except ValueError as error:
-            yield StreamChunk(finish=Finish("error", str(error)))
+            yield StreamChunk(finish=Finish("error", str(error), error_kind="invalid_response"))
